@@ -8,10 +8,15 @@
 //! * the first pipe instance is created with `FILE_FLAG_FIRST_PIPE_INSTANCE`,
 //!   so if someone else already owns the name, single-instance is off rather
 //!   than joining their pipe;
-//! * before sending, the client checks that the process serving the pipe runs
+//! * the listener always keeps at least one instance open, so the name can't
+//!   fall free for someone else while we run;
+//! * before sending, the client checks that the pipe is owned by our user (the
+//!   server sets the owner explicitly) and that the process serving it runs
 //!   as our user, so a pipe planted by another user never receives a command
 //!   (or a vault path);
-//! * the server checks the same of every client before reading.
+//! * the server checks that every client runs as our user before reading, and
+//!   serves each client on its own thread, so one that never writes can't
+//!   stall the others.
 //!
 //! The client opens the pipe at identification level only, so the server
 //! can't impersonate it.
@@ -21,14 +26,15 @@ use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, LocalFree, ERROR_BROKEN_PIPE, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED,
-    GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_SUCCESS, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
+    SDDL_REVISION_1, SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    EqualSid, GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
-    TOKEN_QUERY, TOKEN_USER,
+    EqualSid, GetTokenInformation, TokenUser, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING,
@@ -125,8 +131,39 @@ fn pipe_name() -> Option<(String, String)> {
     let sid = sid_string(&my_user()?)?;
     let mut session = 0u32;
     // SAFETY: valid out-pointer.
-    unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
+    if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0 {
+        return None;
+    }
     Some((format!(r"\\.\pipe\{}-{sid}-{session}", socket_name()), sid))
+}
+
+/// Is the pipe behind `h` owned by our user? Our server sets the owner
+/// explicitly; unlike a process id, the owner can't be recycled.
+fn pipe_owner_is_us(h: HANDLE) -> bool {
+    let Some(me) = my_user() else { return false };
+    let mut owner: *mut c_void = std::ptr::null_mut();
+    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: valid handle; `owner` points into `sd`, freed below.
+    let r = unsafe {
+        GetSecurityInfo(
+            h,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut sd,
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return false;
+    }
+    // SAFETY: both SIDs are valid; `owner` lives in `sd` until LocalFree.
+    let same = !owner.is_null() && unsafe { EqualSid(me.sid(), owner) } != 0;
+    // SAFETY: allocated by GetSecurityInfo.
+    unsafe { LocalFree(sd) };
+    same
 }
 
 /// Open the running instance's pipe for writing and check that it is ours.
@@ -161,7 +198,7 @@ fn connect() -> Option<(HANDLE, u32)> {
     let mut pid = 0u32;
     // SAFETY: `h` is a pipe client handle.
     let ok = unsafe { GetNamedPipeServerProcessId(h, &mut pid) } != 0;
-    if ok && pid_is_us(pid) {
+    if ok && pipe_owner_is_us(h) && pid_is_us(pid) {
         Some((h, pid))
     } else {
         // SAFETY: we own `h`.
@@ -209,10 +246,20 @@ pub fn is_running() -> bool {
     }
 }
 
-/// A pipe handle that may move to the listener thread.
+/// A pipe server handle, closed on drop. May move between threads.
 struct Pipe(HANDLE);
 // SAFETY: a pipe handle can be used from any thread; only one owns it.
 unsafe impl Send for Pipe {}
+
+impl Drop for Pipe {
+    fn drop(&mut self) {
+        // SAFETY: we own the handle.
+        unsafe {
+            DisconnectNamedPipe(self.0);
+            CloseHandle(self.0);
+        }
+    }
+}
 
 /// Create one instance of our pipe, readable only by our user.
 fn create_instance(name: &[u16], sddl: &[u16], first: bool) -> Option<Pipe> {
@@ -292,14 +339,32 @@ fn read_line(h: HANDLE) -> Option<String> {
     String::from_utf8(out[..end].to_vec()).ok()
 }
 
+/// Check and read one connected client, then send its command to the app.
+/// Returns false once the app has stopped listening.
+fn serve(pipe: &Pipe, tx: &EventTx) -> bool {
+    let mut client = 0u32;
+    // SAFETY: `pipe.0` is a connected server handle.
+    let ours =
+        unsafe { GetNamedPipeClientProcessId(pipe.0, &mut client) } != 0 && pid_is_us(client);
+    match ours
+        .then(|| read_line(pipe.0))
+        .flatten()
+        .and_then(|l| parse_line(&l))
+    {
+        Some(ev) => tx.unbounded_send(ev).is_ok(),
+        None => true,
+    }
+}
+
 /// Become the primary instance: listen for commands on a background thread.
 pub fn listen(tx: EventTx) {
     let Some((name, sid)) = pipe_name() else {
         return;
     };
     let name = wide(&name);
-    // Protected DACL: generic-all for our user, nobody else.
-    let sddl = wide(&format!("D:P(A;;GA;;;{sid})"));
+    // We own the pipe (the client checks that) and only our user may open
+    // it (protected DACL, generic-all for our SID).
+    let sddl = wide(&format!("O:{sid}D:P(A;;GA;;;{sid})"));
     let Some(first) = create_instance(&name, &sddl, true) else {
         eprintln!("keywhere: the instance pipe is taken; single-instance disabled");
         return;
@@ -307,44 +372,48 @@ pub fn listen(tx: EventTx) {
     std::thread::Builder::new()
         .name("keywhere-instance".into())
         .spawn(move || {
+            // Always at least one open instance, so the name stays ours.
             let mut pipe = first;
             loop {
                 // SAFETY: `pipe.0` is a pipe server handle we own.
                 let connected = unsafe { ConnectNamedPipe(pipe.0, std::ptr::null_mut()) } != 0
                     // SAFETY: GetLastError right after the call.
                     || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
-                // Keep the name alive (and ours) while this client is served.
-                let next = create_instance(&name, &sddl, false);
-                let mut client = 0u32;
-                // SAFETY: `pipe.0` is a connected server handle.
-                let ours = connected
-                    && unsafe { GetNamedPipeClientProcessId(pipe.0, &mut client) } != 0
-                    && pid_is_us(client);
-                let ev = if ours {
-                    read_line(pipe.0).and_then(|l| parse_line(&l))
-                } else {
-                    None
-                };
-                // SAFETY: we own `pipe.0`.
-                unsafe {
-                    DisconnectNamedPipe(pipe.0);
-                    CloseHandle(pipe.0);
+                if !connected {
+                    // SAFETY: as above; reset and wait again on the same handle.
+                    unsafe { DisconnectNamedPipe(pipe.0) };
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
                 }
-                if let Some(ev) = ev {
-                    if tx.unbounded_send(ev).is_err() {
-                        break;
-                    }
-                }
-                match next {
-                    Some(p) => pipe = p,
-                    None => {
-                        // Out of handles or similar: try again shortly.
-                        std::thread::sleep(Duration::from_millis(500));
-                        match create_instance(&name, &sddl, false) {
-                            Some(p) => pipe = p,
-                            None => break,
+                match create_instance(&name, &sddl, false) {
+                    // Serve on its own thread so a client that never writes
+                    // (only our own user can connect) can't stall the rest.
+                    Some(next) => {
+                        let served = std::mem::replace(&mut pipe, next);
+                        let tx = tx.clone();
+                        let spawned = std::thread::Builder::new()
+                            .name("keywhere-instance-client".into())
+                            .spawn(move || {
+                                serve(&served, &tx);
+                            });
+                        if spawned.is_err() {
+                            continue;
                         }
                     }
+                    // No second instance (out of handles?): serve here and
+                    // reuse this handle rather than ever closing the last one.
+                    None => {
+                        let alive = serve(&pipe, &tx);
+                        // SAFETY: we own `pipe.0`; it can be connected again.
+                        unsafe { DisconnectNamedPipe(pipe.0) };
+                        if !alive {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+                if tx.is_closed() {
+                    break;
                 }
             }
         })
