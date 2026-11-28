@@ -14,7 +14,8 @@ Works with files from Password Safe and Password Gorilla. No cloud account, no s
 > **Status: v0.1.6, young but usable (M4 polish done, M5 packaging in progress).** The vault
 > engine is tested against Password Safe and Password Gorilla; the app unlocks, browses, searches,
 > copies, adds, edits, duplicates and deletes entries, generates passwords, and shows weak, reused
-> and expiring passwords. Linux is the reference platform; macOS and Windows are unsigned previews.
+> and expiring passwords. Linux is the reference platform; macOS (tested on Apple silicon) and
+> Windows (tested on Windows 11) are unsigned previews.
 > Every save keeps the previous file as `.ibak`. Keep backups anyway.
 
 <p align="center"><img src="docs/screenshots/browser.png" width="820" alt="Keywhere vault browser"></p>
@@ -26,6 +27,12 @@ Works with files from Password Safe and Password Gorilla. No cloud account, no s
 The [download page](https://vcostin.github.io/keywhere/#download) picks the right file for your
 system and lists checksums. All files are also on
 [Releases](https://github.com/vcostin/keywhere/releases/latest).
+
+| | Requires | Tested |
+|---|---|---|
+| Linux | 64‑bit x86; the .deb needs Ubuntu 22.04+ or Debian 12+ | Reference platform; each release runs end‑to‑end tests on the AppImage |
+| macOS | macOS 11 or later, Apple silicon or Intel | Apple silicon (macOS 27); the Intel build not yet on real hardware ([#69](https://github.com/vcostin/keywhere/issues/69)) |
+| Windows | Windows 10 or 11, 64‑bit | Windows 11 ([#66](https://github.com/vcostin/keywhere/issues/66)); Windows 10 not yet |
 
 **Linux:** from [Releases](https://github.com/vcostin/keywhere/releases/latest) take
 * the **AppImage** (any distribution; updates itself): `chmod +x Keywhere-*.AppImage` and run it, or
@@ -52,6 +59,8 @@ system and lists checksums. All files are also on
     menu entry and an uninstaller.
   * `Keywhere-*-windows-x64.msi`: installs for all users in Program Files (admin rights);
     install the next MSI to update.
+
+  Uninstalling removes the program only; your vaults and settings stay.
 
 `SHA256SUMS` on the release lists the checksums: check the file before you allow it to run.
 
@@ -131,7 +140,8 @@ now** button. When a new version is out, the AppImage, the macOS app, and on Win
 portable exe or the per-user setup install offer **Update and restart**: Keywhere downloads the new version, checks it against a
 manifest signed with Keywhere's release key (the public key is built into the app), swaps it in
 place, locks and restarts. Copies installed by a package manager, built from source, or in a
-folder Keywhere can't write only get a notice with a link. Details:
+folder Keywhere can't write only get a notice with a link. The notice, and Settings → Updates,
+list what changed in the new version, with a **More…** link to the full release notes. Details:
 [SECURITY.md](SECURITY.md#updates) and [docs/releasing.md](docs/releasing.md).
 
 ### Password Gorilla / Password Safe v2 files
@@ -175,7 +185,7 @@ sync or accounts. On a phone, use any psafe3‑compatible mobile app with the sa
   instant search, detail card; drag entries onto a group, or groups onto each other, to reorganize
 - One‑click copy with clipboard auto‑clear and clipboard‑history exclusion
 - Auto‑lock on idle, sleep and screen lock
-- Tray icon (Open / Lock / Quit), `keywhere --show` for a global shortcut, password generator, expiry view
+- Tray icon (Open Keywhere / Lock / Quit), `keywhere --show` for a global shortcut, password generator, expiry view
 - Opt‑in, signed in‑app updates (AppImage, macOS app, Windows portable / per‑user setup)
 - Dark and light themes; English and Romanian
 - Linux; macOS and Windows as unsigned previews
