@@ -24,8 +24,20 @@ add macos-aarch64 "dist/Keywhere-$V-macos-arm64.app.zip"
 add macos-x86_64 "dist/Keywhere-$V-macos-x64.app.zip"
 add windows-x86_64 "dist/Keywhere-$V-windows-x64-portable.exe"
 [ ${#platforms[@]} -gt 0 ] || { echo "no artifacts for $V in dist/" >&2; exit 1; }
+
+# Highlights shown in the app's update card: the squash-merged PR titles
+# since the previous release tag (PR titles are written as release notes),
+# without dependency, CI, docs and release-bump PRs and without the "(#NN)".
+# Needs the git history and tags (fetch-depth: 0 in the release workflow).
+prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+highlights=$(git log --format=%s "${prev:+$prev..}HEAD" \
+  | { grep -vE '^(Release v|Dependencies|CI:|Docs:|README:|Website:)' || true; } \
+  | sed -E 's/ \(#[0-9]+\)$//' \
+  | head -n 5 \
+  | python3 -c 'import json, sys; print(json.dumps([l.rstrip("\n") for l in sys.stdin if l.strip()]))')
+
 IFS=,
-printf '{"version":"%s","pub_date":"%s","notes_url":"https://github.com/vcostin/keywhere/releases/tag/v%s","platforms":{%s}}\n' \
-  "$V" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$V" "${platforms[*]}" > dist/latest.json
+printf '{"version":"%s","pub_date":"%s","notes_url":"https://github.com/vcostin/keywhere/releases/tag/v%s","highlights":%s,"platforms":{%s}}\n' \
+  "$V" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$V" "$highlights" "${platforms[*]}" > dist/latest.json
 python3 -m json.tool dist/latest.json >/dev/null
 cat dist/latest.json

@@ -342,6 +342,7 @@ static TABLE: &[(&str, &str)] = &[
     ("Update and restart", "Actualizează și repornește"),
     ("Download", "Descarcă"),
     ("What's new", "Noutăți"),
+    ("More…", "Mai mult…"),
     ("Later", "Mai târziu"),
     ("Check GitHub for new Keywhere versions at startup? Nothing about your vaults is sent.", "Verifici pe GitHub la pornire dacă există versiuni noi Keywhere? Nu se trimite nimic despre seifurile tale."),
     ("Check for updates", "Caută actualizări"),

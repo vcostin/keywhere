@@ -69,12 +69,19 @@ rsign verify -p packaging/keywhere-update.pub -x dist/latest.json.minisig dist/l
 
 ```json
 {"version":"0.2.0","pub_date":"…","notes_url":"https://github.com/vcostin/keywhere/releases/tag/v0.2.0",
+ "highlights":["Windows: single instance, like Linux and macOS"],
  "platforms":{"linux-x86_64":{"url":"https://github.com/vcostin/keywhere/releases/download/v0.2.0/Keywhere-0.2.0-x86_64.AppImage",
    "sha256":"…","size":12345678}}}
 ```
 
 The app rejects a manifest whose URLs leave `github.com/vcostin/keywhere/releases/download/v<version>/`,
 whose release page isn't that version's tag page, or whose version isn't newer than its own.
+
+`highlights` are the squash-merged PR titles since the previous tag (without dependency, CI,
+docs and release-bump PRs, at most five), so **PR titles are what users read in the update card**
+and in Settings → Updates, next to a "More…" link to the release page. The app shows at most five,
+cuts long lines and ignores the field if it's missing (older manifests). They are part of the
+signed manifest.
 
 ## .deb and .rpm
 

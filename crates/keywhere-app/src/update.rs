@@ -83,6 +83,9 @@ struct Manifest {
     version: String,
     #[serde(default)]
     notes_url: Option<String>,
+    /// A few short lines on what changed (the release's PR titles).
+    #[serde(default)]
+    highlights: Vec<String>,
     platforms: BTreeMap<String, Asset>,
 }
 
@@ -92,6 +95,8 @@ pub struct Release {
     pub version: semver::Version,
     /// Release page (always on github.com/vcostin/keywhere).
     pub notes_url: String,
+    /// What changed, already cleaned up for display (see [`clean_highlights`]).
+    pub highlights: Vec<String>,
     /// `None`: no build for this platform in that release.
     pub asset: Option<Asset>,
 }
@@ -393,8 +398,38 @@ fn verify(
     Ok(Some(Release {
         version,
         notes_url,
+        highlights: clean_highlights(m.highlights),
         asset,
     }))
+}
+
+/// At most this many highlight lines are shown; the rest is behind "More…".
+const MAX_HIGHLIGHTS: usize = 5;
+/// Longer lines are cut (with "…") so the update card stays small.
+const MAX_HIGHLIGHT_CHARS: usize = 100;
+
+/// Highlights as plain, short, single lines: control characters become
+/// spaces, runs of whitespace collapse, empty lines go, long lines are cut.
+/// The manifest is signed, so this is about layout, not trust.
+fn clean_highlights(lines: Vec<String>) -> Vec<String> {
+    lines
+        .into_iter()
+        .map(|l| {
+            let flat: String = l
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            let words = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+            if words.chars().count() > MAX_HIGHLIGHT_CHARS {
+                let cut: String = words.chars().take(MAX_HIGHLIGHT_CHARS - 1).collect();
+                format!("{}…", cut.trim_end())
+            } else {
+                words
+            }
+        })
+        .filter(|l| !l.is_empty())
+        .take(MAX_HIGHLIGHTS)
+        .collect()
 }
 
 // ---------- network ----------
@@ -928,6 +963,10 @@ pub fn dev_fake_available() {
     set_status(Status::Available(Release {
         version: semver::Version::new(0, 2, 0),
         notes_url: "https://github.com/vcostin/keywhere/releases/tag/v0.2.0".into(),
+        highlights: vec![
+            "Windows: single instance, like Linux and macOS".into(),
+            "macOS: --show brings the app to the front, Finder opens the clicked vault".into(),
+        ],
         asset: None,
     }));
 }
@@ -967,6 +1006,31 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(r.asset.is_none());
+    }
+
+    #[test]
+    fn highlights_are_cleaned_for_display() {
+        let long = "x".repeat(150);
+        let got = clean_highlights(vec![
+            "  Windows:\tsingle instance\n(#67) ".into(),
+            "".into(),
+            "   ".into(),
+            long,
+            "c".into(),
+            "d".into(),
+            "e".into(),
+            "f".into(),
+        ]);
+        assert_eq!(got[0], "Windows: single instance (#67)");
+        assert_eq!(got[1].chars().count(), MAX_HIGHLIGHT_CHARS);
+        assert!(got[1].ends_with('…'));
+        assert_eq!(got.len(), MAX_HIGHLIGHTS);
+        assert_eq!(got.last().unwrap(), "e");
+        // Old manifests have none; the signed test manifest has none either.
+        let r = verify(TEST_JSON, TEST_SIG, TEST_PUB, &v("0.1.0"), "linux-x86_64")
+            .unwrap()
+            .unwrap();
+        assert!(r.highlights.is_empty());
     }
 
     #[test]
@@ -1032,6 +1096,7 @@ mod tests {
         let rel = |sha: String, size: u64| Release {
             version: v("2.0.0"),
             notes_url: String::new(),
+            highlights: Vec::new(),
             asset: Some(Asset {
                 url: String::new(),
                 sha256: sha,
@@ -1098,6 +1163,7 @@ mod tests {
         let r = Release {
             version: v("2.0.0"),
             notes_url: String::new(),
+            highlights: Vec::new(),
             asset: Some(Asset {
                 url: String::new(),
                 sha256: hex(&Sha256::digest(&new)),
