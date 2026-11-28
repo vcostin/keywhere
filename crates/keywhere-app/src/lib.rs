@@ -959,7 +959,7 @@ fn open_main_window(
 }
 
 /// A local `file://` URL as a path; anything else is ignored.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(test, unix)))]
 fn file_url_path(u: &str) -> Option<PathBuf> {
     let url = url::Url::parse(u).ok()?;
     if url.scheme() != "file" {
@@ -1106,12 +1106,11 @@ pub(crate) fn install_update(cx: &mut App) {
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::file_url_path;
     use std::path::PathBuf;
 
-    #[cfg(unix)]
     #[test]
     fn file_urls_become_paths() {
         assert_eq!(
