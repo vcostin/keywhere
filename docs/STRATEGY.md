@@ -49,7 +49,7 @@ Raise trust and usefulness **inside the niche**, without widening the scope.
    psafe3‑compatible mobile apps in general instead of building one.
 2. **The everyday desktop loop.** Browse, search, edit, drag and drop, generator, health views,
    settings, tray and lock. Keep Linux rock solid. Fix macOS and Windows gaps when they break
-   daily use (Windows single instance, the macOS hardware pass), not as a signing project.
+   daily use (the macOS hardware pass, Windows `VirtualLock`), not as a signing project.
 3. **Safe files in synced folders.** Atomic save, `.ibak`, conflict detection and `.plk` are a
    strength. Document "keep the file in your sync folder; Keywhere notices conflicts".
 4. **Security engineering that fits the threat model.** Keep fuzzing, audit/deny CI, the RAM

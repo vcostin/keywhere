@@ -131,7 +131,7 @@ when something needs fixing, no feature schedule.
 | When | What |
 |---|---|
 | **Now** | README says who Keywhere is for and what's not planned · SECURITY.md calls the AI reviews "AI‑assisted", not audits · keep dependency updates merged |
-| **When something bites** | Bugs from real users, Linux first · platform gaps when someone hits them: Windows single instance, Windows `VirtualLock`, macOS hardware test pass (#33) · reproducible builds (#31) |
+| **When something bites** | Bugs from real users, Linux first · platform gaps when someone hits them: Windows `VirtualLock`, macOS hardware test pass (#33) · reproducible builds (#31) |
 | **Only if people ask** (a GitHub issue counts) | CSV import · KDBX import · Flatpak (#28). A CSV export writes every password in plain text, so it needs a warning and a mode‑0600 file |
 | **Deferred** | Code signing and notarization (#29, #30), until there's a budget |
 | **Not planned** | Browser autofill, a mobile app, TOTP, passkeys, YubiKey unlock, cloud sync, accounts, sharing |

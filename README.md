@@ -97,9 +97,11 @@ still opens with the old password, so delete it if the old password may be known
   icon brings back the unlock screen. Settings → *Closing the window* → *Hide, keep unlocked* instead **keeps the vault
   unlocked** in the background: the hidden session then still auto‑locks after the idle time, on screen lock / sleep,
   via tray → *Lock*, and on quit. Without a tray, closing locks and quits.
-* **Global shortcut** (Linux, macOS): Keywhere is single‑instance. Bind any key to the command `keywhere --show`
+* **Global shortcut:** Keywhere is single‑instance. Bind any key to the command `keywhere --show`
   (KDE: *System Settings → Keyboard → Shortcuts → Add New → Command*; GNOME: *Settings → Keyboard →
-  Custom Shortcuts*). It brings Keywhere to the front with search focused, or the unlock field if locked.
+  Custom Shortcuts*; Windows: a desktop or Start menu shortcut to `Keywhere.exe --show`
+  with a *Shortcut key* in its properties). It brings Keywhere to the front with search focused, or the unlock field if locked.
+  Opening a vault from the file manager while Keywhere runs hands it to the running copy.
 * **Auto‑lock** after 5 min idle (configurable), when the screen locks (logind / ScreenSaver) and before the system
   sleeps.
 * **Clipboard:** copied secrets are marked *exclude from history* (KDE Klipper hint, Windows
@@ -110,7 +112,6 @@ macOS/Windows: auto‑lock on screen lock, user switch and sleep (Windows also w
 turns off), clipboard protection and the tray icon (menu bar on macOS, notification area on
 Windows: Open Keywhere / Lock / Quit) work; the window is kept out of screen captures. Closing the window
 locks and hides to the tray as on Linux (same setting); on macOS the Dock icon brings it back.
-Windows has no single‑instance handoff yet, so `keywhere --show` starts a second copy there.
 
 ### Settings and language
 

@@ -107,7 +107,7 @@ and which residuals were accepted; this file describes the current behaviour and
   Decrypted fields are never `mlock`ed, so they can reach swap (use encrypted swap).
 * A stale `.plk` lock from a crashed Keywhere is reclaimed without asking.
 * Another program running as you can still send `show`, `hide`, `lock` or `quit` to the running
-  instance over its private socket.
+  instance over its private socket (Windows: a named pipe only your user can open).
 * A planted v2 file opens editable if this machine never opened the v3 vault at that path.
 * The v3 HMAC covers field contents, not field type bytes, so someone who can edit the file can
   change the type of its first header field through the IV without being detected. Contents
