@@ -806,6 +806,18 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
     // macOS: clicking the Dock icon with no window open brings it back,
     // like the tray's "Open Keywhere".
     app.on_reopen(|cx| handle_sys_event(sys::SysEvent::Show(None), cx));
+    let (tx, mut rx) = sys::channel();
+    // macOS: a vault double-clicked in Finder (or `open vault.psafe3`) comes
+    // as an Apple Event, not as argv, both at launch and while running.
+    #[cfg(target_os = "macos")]
+    {
+        let tx = tx.clone();
+        app.on_open_urls(move |urls| {
+            for path in urls.iter().filter_map(|u| file_url_path(u)) {
+                let _ = tx.unbounded_send(sys::SysEvent::Open(path, None));
+            }
+        });
+    }
     app.run(move |cx: &mut App| {
         assets::load_fonts(cx);
         app_icon::install();
@@ -835,7 +847,6 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());
 
-        let (tx, mut rx) = sys::channel();
         // Dev "copy:" runs still listen so tests can send `lock`.
         #[cfg(unix)]
         if select.as_deref().is_none_or(|s| s.starts_with("copy:")) || cfg!(feature = "devtools") {
@@ -947,6 +958,16 @@ fn open_main_window(
     cx.activate(true);
 }
 
+/// A local `file://` URL as a path; anything else is ignored.
+#[cfg(any(target_os = "macos", test))]
+fn file_url_path(u: &str) -> Option<PathBuf> {
+    let url = url::Url::parse(u).ok()?;
+    if url.scheme() != "file" {
+        return None;
+    }
+    url.to_file_path().ok()
+}
+
 fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
     let window = cx.global::<AppState>().window;
     match ev {
@@ -961,6 +982,12 @@ fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
             }
         }
         sys::SysEvent::Show(token) => {
+            // macOS: raising the window alone leaves the app in the
+            // background when another app is active.
+            #[cfg(target_os = "macos")]
+            if window.is_some() {
+                cx.activate(true);
+            }
             let shown = window.is_some_and(|w| {
                 w.update(cx, |shell, window, cx| {
                     // Wayland: use the tray/launcher token so the compositor
@@ -1077,4 +1104,22 @@ pub(crate) fn install_update(cx: &mut App) {
         })
         .detach();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_url_path;
+    use std::path::PathBuf;
+
+    #[cfg(unix)]
+    #[test]
+    fn file_urls_become_paths() {
+        assert_eq!(
+            file_url_path("file:///Users/me/My%20Vault.psafe3"),
+            Some(PathBuf::from("/Users/me/My Vault.psafe3"))
+        );
+        assert_eq!(file_url_path("https://example.com/v.psafe3"), None);
+        assert_eq!(file_url_path("file://otherhost/v.psafe3"), None);
+        assert_eq!(file_url_path("not a url"), None);
+    }
 }

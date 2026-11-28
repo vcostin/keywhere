@@ -9,6 +9,10 @@ fn main() {
         println!("Keywhere {}", keywhere::VERSION_LABEL);
         return;
     }
+    if matches!(arg.as_deref(), Some("--help" | "-h")) {
+        println!("{USAGE}");
+        return;
+    }
     // File-dialog helper (see sys/picker.rs): no GUI, no vault, no hardening.
     #[cfg(target_os = "linux")]
     {
@@ -31,11 +35,26 @@ fn main() {
         keywhere::run_after_update(keywhere::config::last_vault());
         return;
     }
+    // Any other option is a mistake, not a vault named "--foo". Internal
+    // helper arguments were handled above; old macOS added "-psn_…" when
+    // launching from Finder, which is ignored.
+    if let Some(a) = arg
+        .as_deref()
+        .filter(|a| a.starts_with('-') && *a != "--show" && !a.starts_with("-psn_"))
+    {
+        eprintln!("keywhere: unknown option {a}\n\n{USAGE}");
+        std::process::exit(2);
+    }
     // A file given on the command line (file manager, "Open with").
     let file = std::env::args_os()
         .nth(1)
-        .filter(|a| a != "--show")
+        .filter(|a| a != "--show" && !a.to_string_lossy().starts_with("-psn_"))
         .map(std::path::PathBuf::from)
         .map(|p| std::path::absolute(&p).unwrap_or(p));
     keywhere::run(file);
 }
+
+const USAGE: &str = "Usage: keywhere [VAULT.psafe3]
+       keywhere --show       bring the running Keywhere to the front
+       keywhere --version
+       keywhere --help";

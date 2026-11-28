@@ -137,7 +137,10 @@ Known gaps:
 * Sleep waits at most about 3 seconds for the lock (Windows: 1.5 s). If the
   app doesn't answer in time, the system sleeps anyway, and the window may
   show the unlocked vault briefly on wake.
-* The macOS build is only partly tested on real hardware (#33).
+* The macOS build was tested on Apple silicon (M1 Max, macOS 27.2, 2026-11-28): lock on
+  display sleep and window close, clipboard hiding and clearing, `PT_DENY_ATTACH`, `mlock`,
+  in‑app update, and exclusion from `screencapture` and ScreenCaptureKit. Not yet checked:
+  QuickTime and browser screen sharing, fast user switching, and Intel Macs (#33).
 * Neither build is code-signed.
 
 ## Defaults
