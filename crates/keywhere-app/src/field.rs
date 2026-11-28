@@ -172,6 +172,12 @@ impl TextField {
         cx.notify();
     }
 
+    /// Select the whole text, so typing replaces it.
+    pub fn select_everything(&mut self, cx: &mut Context<Self>) {
+        self.select_all();
+        cx.notify();
+    }
+
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         // Zeroizing<String> zeroes the old allocations on drop.
         self.buf = Zeroizing::new(String::new());

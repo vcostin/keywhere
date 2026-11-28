@@ -368,6 +368,8 @@ impl Browser {
 
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editor.is_none() && self.confirm_delete.is_none() {
+            // `--show` / the shortcut: a new search replaces the last one.
+            self.search.update(cx, |s, cx| s.select_everything(cx));
             window.focus(&self.search.focus_handle(cx));
         }
     }

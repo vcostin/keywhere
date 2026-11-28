@@ -2,7 +2,8 @@ name: Preview packages
 
 # Build the unsigned macOS and Windows preview packages without releasing,
 # for testing on real machines or VMs. Runs on PRs that change the packaging
-# scripts or the platform glue (crates/keywhere-app/src/sys), and by hand
+# scripts, the platform glue (crates/keywhere-app/src/sys) or the app's entry
+# points (lib.rs, main.rs), and by hand
 # from the Actions tab for any branch. It also runs the app's tests and
 # lints there, so macOS/Windows-only code is checked before merging.
 on:
@@ -15,6 +16,9 @@ on:
       - "crates/keywhere-app/src/sys/**"
       - "crates/keywhere-app/Cargo.toml"
       - "crates/keywhere-app/build.rs"
+      # App entry points; they hold cfg(target_os) code too.
+      - "crates/keywhere-app/src/lib.rs"
+      - "crates/keywhere-app/src/main.rs"
       - ".github/workflows/preview.yml"
   workflow_dispatch:
 

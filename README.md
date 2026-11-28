@@ -41,7 +41,9 @@ system and lists checksums. All files are also on
   xattr -dr com.apple.quarantine /Applications/Keywhere.app
   ```
 
-  (or open it once and choose System Settings → Privacy & Security → **Open Anyway**).
+  (or open it once and choose *Done*, then System Settings → Privacy & Security, scroll to
+  *Security*, click **Open Anyway**, confirm with **Open Anyway** again and authenticate). Drag it
+  to Applications first: a copy started from the .dmg or Downloads can't update itself.
 * Windows, pick one; at the SmartScreen warning choose **More info → Run anyway**. Settings go
   to `%APPDATA%\keywhere`.
   * `Keywhere-*-windows-x64-portable.exe`: a single program, nothing to install. Put it
@@ -106,7 +108,7 @@ still opens with the old password, so delete it if the old password may be known
 
 macOS/Windows: auto‑lock on screen lock, user switch and sleep (Windows also when the display
 turns off), clipboard protection and the tray icon (menu bar on macOS, notification area on
-Windows: Open / Lock / Quit) work; the window is kept out of screen captures. Closing the window
+Windows: Open Keywhere / Lock / Quit) work; the window is kept out of screen captures. Closing the window
 locks and hides to the tray as on Linux (same setting); on macOS the Dock icon brings it back.
 Windows has no single‑instance handoff yet, so `keywhere --show` starts a second copy there.
 
