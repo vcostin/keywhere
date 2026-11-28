@@ -58,19 +58,54 @@ fn primary_action(rel: &update::Release) -> gpui::Stateful<gpui::Div> {
     }
 }
 
+/// What changed in `rel`: its highlight lines, then a link to the full
+/// release notes ("More…", or "What's new" when there are no highlights).
+fn whats_new(rel: &update::Release, id: &'static str) -> gpui::Div {
+    let url = rel.notes_url.clone();
+    let link = div()
+        .id(id)
+        .text_size(px(12.))
+        .text_color(c(FOCUS))
+        .cursor_pointer()
+        .hover(|d| d.underline())
+        .on_click(move |_, _, cx| cx.open_url(&url))
+        .child(t(if rel.highlights.is_empty() {
+            "What's new"
+        } else {
+            "More…"
+        }));
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .children(rel.highlights.iter().map(|h| {
+            div()
+                .flex()
+                .gap_1p5()
+                .text_size(px(12.))
+                .text_color(c(TEXT_SOFT))
+                .child(div().flex_none().text_color(c(MUTED)).child("•"))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(SharedString::from(h.clone())),
+                )
+        }))
+        .child(link)
+}
+
 /// Bottom-right card while an update is available, downloading or failed.
 pub fn toast(_cx: &App) -> Option<AnyElement> {
     let status = update::status();
+    let mut notes = None;
     let (msg, actions): (SharedString, Vec<AnyElement>) = match &status {
         Status::Available(rel) if update::banner().is_some() => {
-            let notes = rel.notes_url.clone();
+            notes = Some(whats_new(rel, "update-notes"));
             (
                 tf("Keywhere {v} is available.", &[("v", &rel.version.to_string())]).into(),
                 vec![
                     primary_action(rel).into_any_element(),
-                    button("update-notes", t("What's new").into(), false)
-                        .on_click(move |_, _, cx| cx.open_url(&notes))
-                        .into_any_element(),
                     button("update-later", t("Later").into(), false)
                         .on_click(|_, window, _| {
                             update::dismiss();
@@ -166,6 +201,7 @@ pub fn toast(_cx: &App) -> Option<AnyElement> {
                             .child(msg),
                     ),
             )
+            .when_some(notes, |d, n| d.child(n.pl(px(22.))))
             .when(!actions.is_empty(), |d| {
                 d.child(div().flex().flex_wrap().gap_2().children(actions))
             })
@@ -275,6 +311,15 @@ pub fn settings_section(
                     .child(l),
             )
         })
+        // Also for copies updated by hand (package manager, MSI), which only
+        // get a Download button.
+        .when_some(
+            match &status {
+                Status::Available(rel) => Some(whats_new(rel, "settings-notes")),
+                _ => None,
+            },
+            |d, n| d.child(n),
+        )
         .child(
             div()
                 .text_size(px(11.))

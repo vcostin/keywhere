@@ -111,6 +111,8 @@ shot_args() {
         settings) echo "$DEMO settings" ;;
         browser) echo "$DEMO GitHub" ;;
         new-entry) echo "$DEMO new" ;;
+        update) echo "$DEMO update" ;;
+        settings-update) echo "$DEMO settings-update" ;;
         *) return 1 ;;
     esac
 }

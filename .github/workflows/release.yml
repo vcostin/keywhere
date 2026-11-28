@@ -152,6 +152,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          # History and tags: the update manifest lists the PR titles since
+          # the previous release as highlights.
+          fetch-depth: 0
       # Same toolchain as the build jobs; needed for cargo install --locked.
       - uses: dtolnay/rust-toolchain@1.95.0
 
