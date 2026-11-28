@@ -1142,6 +1142,20 @@ kbd {
   margin: 0 0 12px;
 }
 
+.platform-facts {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: var(--text-soft);
+}
+.platform-facts-key {
+  font-weight: 600;
+  color: var(--text);
+}
+
 .howto {
   border-top: 1px solid var(--line);
   padding-top: 12px;
