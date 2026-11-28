@@ -43,6 +43,11 @@ deny = [
     { crate = "twofish", deny-multiple-versions = true },
     { crate = "blowfish", deny-multiple-versions = true },
     { crate = "cbc", deny-multiple-versions = true },
+    # Not secret, but held at gpui's version on purpose (#62): two SVG renderers
+    # would only add size and code. A gpui bump that moves resvg fails here
+    # until Keywhere's resvg moves with it.
+    { crate = "resvg", deny-multiple-versions = true },
+    { crate = "usvg", deny-multiple-versions = true },
 ]
 
 [sources]
