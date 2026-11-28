@@ -726,7 +726,7 @@ fn dev_memory_test() -> bool {
 pub fn run(file: Option<PathBuf>) {
     // Second start (desktop shortcut `keywhere --show`, or a vault opened
     // from the file manager): hand over to the running instance and exit.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         let cmd = match &file {
             Some(p) => match sys::instance::open_command(p) {
@@ -753,7 +753,7 @@ pub fn run(file: Option<PathBuf>) {
 /// disappear into it.
 pub fn run_after_update(path: Option<PathBuf>) {
     update::cleanup_leftovers();
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         let deadline = Instant::now() + Duration::from_secs(10);
         while sys::instance::is_running() {
@@ -777,7 +777,7 @@ static DEV_TYPED: std::sync::Mutex<Option<zeroize::Zeroizing<String>>> =
 #[cfg(feature = "devtools")]
 pub fn run_unlock_via_ui(path: PathBuf, password: zeroize::Zeroizing<String>) {
     *DEV_TYPED.lock().unwrap_or_else(|e| e.into_inner()) = Some(password);
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     sys::instance::use_dev_socket();
     run_inner(Some(path), None, None)
 }
@@ -786,7 +786,7 @@ pub fn run_unlock_via_ui(path: PathBuf, password: zeroize::Zeroizing<String>) {
 /// new-vault form for `path` (screenshots; nothing is written).
 #[cfg(feature = "devtools")]
 pub fn run_create_form(path: PathBuf) {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     sys::instance::use_dev_socket();
     run_inner(None, None, Some(format!("create:{}", path.display())))
 }
@@ -795,7 +795,7 @@ pub fn run_create_form(path: PathBuf) {
 /// screenshots can be automated. Not compiled into release builds by default.
 #[cfg(feature = "devtools")]
 pub fn run_preunlocked(path: PathBuf, vault: Vault, select: Option<String>) {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     sys::instance::use_dev_socket();
     run_inner(Some(path), Some((vault, None)), select)
 }
@@ -848,7 +848,7 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
         cx.on_action(|_: &Quit, cx| cx.quit());
 
         // Dev "copy:" runs still listen so tests can send `lock`.
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if select.as_deref().is_none_or(|s| s.starts_with("copy:")) || cfg!(feature = "devtools") {
             sys::instance::listen(tx.clone());
         }
@@ -864,7 +864,7 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
         });
         cx.on_app_quit(|cx| {
             drop_hidden_session(cx);
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             sys::instance::cleanup();
             async {}
         })

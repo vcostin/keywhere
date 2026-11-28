@@ -135,5 +135,4 @@ build them without a release, run the
 scripts.
 
 They stay "preview" until they are code-signed (Apple Developer ID plus notarization, and
-Windows code signing), have been tested on real machines, and have single-instance handling on
-Windows like Linux.
+Windows code signing) and have been tested on real machines.

@@ -1,6 +1,4 @@
-//! Single instance + `keywhere --show` for desktop shortcuts.
-//!
-//! The first instance listens on `$XDG_RUNTIME_DIR/keywhere.sock`, or, if that
+//! Unix: the first instance listens on `$XDG_RUNTIME_DIR/keywhere.sock`, or, if that
 //! is unavailable or too long for a socket path, on `keywhere.sock` inside a
 //! per-uid directory in the temp dir. A second start connects, sends one
 //! command and exits. Only the fixed commands `show`, `open`, `lock`, `hide` and
@@ -19,68 +17,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::{EventTx, SysEvent};
-
-fn valid_token(t: &str) -> bool {
-    (1..=256).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_graphic())
-}
-
-/// `show` plus the launcher's activation token (KDE/GNOME set
-/// `XDG_ACTIVATION_TOKEN` when running a shortcut command).
-pub fn show_command() -> String {
-    match std::env::var("XDG_ACTIVATION_TOKEN") {
-        Ok(t) if valid_token(&t) => format!("show {t}"),
-        _ => "show".into(),
-    }
-}
-
-/// `open` a vault file in the running instance (file manager, `keywhere
-/// file.psafe3`). Tab-separated so paths may contain spaces; `None` if the
-/// path can't be sent (not absolute, not UTF-8, contains a tab or newline).
-pub fn open_command(path: &Path) -> Option<String> {
-    let p = path.to_str()?;
-    if !path.is_absolute() || p.contains(['\t', '\n', '\r']) || p.len() > MAX_PATH {
-        return None;
-    }
-    let token = match std::env::var("XDG_ACTIVATION_TOKEN") {
-        Ok(t) if valid_token(&t) => t,
-        _ => "-".into(),
-    };
-    Some(format!("open\t{token}\t{p}"))
-}
-
-const MAX_PATH: usize = 4096;
-
-/// Parse an `open` line; the path must be absolute.
-fn parse_open(line: &str) -> Option<SysEvent> {
-    let mut parts = line.splitn(3, '\t');
-    if parts.next()? != "open" {
-        return None;
-    }
-    let token = parts.next()?;
-    let path = PathBuf::from(parts.next()?);
-    if !path.is_absolute() {
-        return None;
-    }
-    let token = (token != "-" && valid_token(token)).then(|| token.to_string());
-    Some(SysEvent::Open(path, token))
-}
-
-static DEV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Dev/test instances (pre-unlocked screenshot harness) use their own socket
-/// so they can never talk to — or be driven instead of — the real app.
-pub fn use_dev_socket() {
-    DEV.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-fn socket_name() -> &'static str {
-    if DEV.load(std::sync::atomic::Ordering::Relaxed) {
-        "keywhere-dev.sock"
-    } else {
-        "keywhere.sock"
-    }
-}
+use super::{parse_line, socket_name, EventTx, MAX_PATH};
 
 /// Unix socket paths are limited to ~108 bytes (sun_path).
 const MAX_SOCKET_PATH: usize = 100;
@@ -101,7 +38,7 @@ fn trusted_dir(dir: &Path) -> bool {
 fn socket_path() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("XDG_RUNTIME_DIR") {
         let dir = PathBuf::from(d);
-        let p = dir.join(socket_name());
+        let p = dir.join(format!("{}.sock", socket_name()));
         if p.as_os_str().len() <= MAX_SOCKET_PATH && trusted_dir(&dir) {
             return Some(p);
         }
@@ -117,7 +54,7 @@ fn socket_path() -> Option<PathBuf> {
         );
         return None;
     }
-    let p = dir.join(socket_name());
+    let p = dir.join(format!("{}.sock", socket_name()));
     (p.as_os_str().len() <= MAX_SOCKET_PATH).then_some(p)
 }
 
@@ -214,22 +151,8 @@ pub fn listen(tx: EventTx) {
                 {
                     continue;
                 }
-                let line = line.trim_end_matches(['\n', '\r']);
-                if let Some(ev) = parse_open(line) {
-                    if tx.unbounded_send(ev).is_err() {
-                        break;
-                    }
+                let Some(ev) = parse_line(&line) else {
                     continue;
-                }
-                let mut parts = line.trim().splitn(2, ' ');
-                let ev = match (parts.next(), parts.next()) {
-                    (Some("show"), token) => {
-                        SysEvent::Show(token.filter(|t| valid_token(t)).map(str::to_string))
-                    }
-                    (Some("lock"), None) => SysEvent::Lock,
-                    (Some("hide"), None) => SysEvent::Hide,
-                    (Some("quit"), None) => SysEvent::Quit,
-                    _ => continue,
                 };
                 if tx.unbounded_send(ev).is_err() {
                     break;
@@ -267,45 +190,6 @@ mod tests {
         assert!(!trusted_dir(&link), "symlinks must be refused");
         std::fs::remove_file(&link).unwrap();
         std::fs::remove_dir_all(&base).unwrap();
-    }
-
-    fn opened(line: &str) -> Option<(PathBuf, Option<String>)> {
-        match parse_open(line)? {
-            SysEvent::Open(p, t) => Some((p, t)),
-            _ => None,
-        }
-    }
-
-    #[test]
-    fn open_command_round_trips() {
-        let p = Path::new("/home/u/Vaults/my vault.psafe3");
-        let line = open_command(p).unwrap();
-        assert!(line.starts_with("open\t"));
-        assert_eq!(opened(&line).unwrap().0, p);
-    }
-
-    #[test]
-    fn open_command_refuses_unsendable_paths() {
-        assert!(open_command(Path::new("relative.psafe3")).is_none());
-        assert!(open_command(Path::new("/tmp/a\tb.psafe3")).is_none());
-        assert!(open_command(Path::new("/tmp/a\nb.psafe3")).is_none());
-        let long = format!("/{}", "a".repeat(MAX_PATH));
-        assert!(open_command(Path::new(&long)).is_none());
-    }
-
-    #[test]
-    fn parse_open_checks_its_input() {
-        assert_eq!(
-            opened("open\ttok-1\t/a b/c.psafe3"),
-            Some((PathBuf::from("/a b/c.psafe3"), Some("tok-1".into())))
-        );
-        // "-" means no activation token; a bad token is dropped, not trusted.
-        assert_eq!(opened("open\t-\t/v.psafe3").unwrap().1, None);
-        assert_eq!(opened("open\tbad token\t/v.psafe3").unwrap().1, None);
-        assert!(opened("open\t-\trelative.psafe3").is_none());
-        assert!(opened("open\t-").is_none());
-        assert!(opened("show\t-\t/v.psafe3").is_none());
-        assert!(opened("opened\t-\t/v.psafe3").is_none());
     }
 
     #[test]

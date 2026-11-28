@@ -5,7 +5,7 @@
 
 pub mod capture;
 pub mod clipboard;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod instance;
 #[cfg(target_os = "linux")]
 pub mod integrate;
