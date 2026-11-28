@@ -31,7 +31,7 @@ add windows-x86_64 "dist/Keywhere-$V-windows-x64-portable.exe"
 # Needs the git history and tags (fetch-depth: 0 in the release workflow).
 prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
 highlights=$(git log --format=%s "${prev:+$prev..}HEAD" \
-  | { grep -vE '^(Release v|Dependencies|CI:|Docs:|README:|Website:)' || true; } \
+  | { grep -vE '^(Release v|Dependencies|CI\b|Docs\b|README\b|SECURITY\b|Website\b)' || true; } \
   | sed -E 's/ \(#[0-9]+\)$//' \
   | head -n 5 \
   | python3 -c 'import json, sys; print(json.dumps([l.rstrip("\n") for l in sys.stdin if l.strip()]))')
