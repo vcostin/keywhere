@@ -18,7 +18,7 @@ const TYPES = [
   {
     id: "appimage",
     os: "linux",
-    test: /\.AppImage$/i,
+    test: /-x86_64\.AppImage$/i,
     kind: "AppImage",
     tag: "recommended",
     desc: "Any distribution. Updates itself from the app.",
@@ -26,16 +26,37 @@ const TYPES = [
   {
     id: "deb",
     os: "linux",
-    test: /\.deb$/i,
+    test: /_amd64\.deb$/i,
     kind: ".deb",
     desc: "Debian, Ubuntu 22.04+. Install the next .deb to update.",
   },
   {
     id: "rpm",
     os: "linux",
-    test: /\.rpm$/i,
+    test: /\.x86_64\.rpm$/i,
     kind: ".rpm",
     desc: "Fedora, openSUSE. Install the next .rpm to update.",
+  },
+  {
+    id: "appimage-arm64",
+    os: "linux",
+    test: /-aarch64\.AppImage$/i,
+    kind: "AppImage, ARM",
+    desc: "Raspberry Pi 4 and 5, other 64-bit ARM. Updates itself from the app.",
+  },
+  {
+    id: "deb-arm64",
+    os: "linux",
+    test: /_arm64\.deb$/i,
+    kind: ".deb, ARM",
+    desc: "Raspberry Pi OS, Debian, Ubuntu 22.04+ on 64-bit ARM.",
+  },
+  {
+    id: "rpm-arm64",
+    os: "linux",
+    test: /\.aarch64\.rpm$/i,
+    kind: ".rpm, ARM",
+    desc: "Fedora, openSUSE on 64-bit ARM.",
   },
   {
     id: "mac-arm64",
@@ -84,7 +105,7 @@ const SIDE_FILES = [
 const SUMS_FILE = /^SHA256SUMS$/;
 
 /** The file the big button downloads, per OS, first match wins. macOS needs a choice, so it scrolls. */
-const PRIMARY = { linux: ["appimage"], windows: ["win-setup", "win-portable"] };
+const PRIMARY = { linux: ["appimage"], "linux-arm64": ["appimage-arm64"], windows: ["win-setup", "win-portable"] };
 const OS_NAMES = { linux: "Linux", macos: "macOS", windows: "Windows" };
 
 /** Only links into this repository are used; anything else keeps the static fallback. */
@@ -134,6 +155,9 @@ const sumsLink = $("sums-link");
 const otherFiles = $("other-files");
 
 const os = detectOs();
+// Linux browsers name the CPU in the user agent ("X11; Linux aarch64"). A Pi gets the ARM
+// AppImage on the big button, and never the x86 one.
+const linuxArm = os === "linux" && /aarch64|arm64|armv8/i.test(navigator.userAgent + (navigator.platform || ""));
 const cards = [...document.querySelectorAll(".platform[data-os]")];
 
 function markYours() {
@@ -306,7 +330,7 @@ function renderPrimary(byType, version) {
     return;
   }
   const name = OS_NAMES[os];
-  const pick = (PRIMARY[os] ?? []).map((id) => [TYPES.find((t) => t.id === id), byType.get(id)[0]]).find(([, a]) => a);
+  const pick = (PRIMARY[linuxArm ? "linux-arm64" : os] ?? []).map((id) => [TYPES.find((t) => t.id === id), byType.get(id)[0]]).find(([, a]) => a);
   const hasAny = TYPES.some((t) => t.os === os && byType.get(t.id).length);
   if (pick) {
     const [type, asset] = pick;

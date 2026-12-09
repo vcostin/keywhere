@@ -20,6 +20,7 @@ add() { # platform file
   if [ -f "$2" ]; then platforms+=("$(entry "$1" "$2")"); fi
 }
 add linux-x86_64 "dist/Keywhere-$V-x86_64.AppImage"
+add linux-aarch64 "dist/Keywhere-$V-aarch64.AppImage"
 add macos-aarch64 "dist/Keywhere-$V-macos-arm64.app.zip"
 add macos-x86_64 "dist/Keywhere-$V-macos-x64.app.zip"
 add windows-x86_64 "dist/Keywhere-$V-windows-x64-portable.exe"

@@ -1,7 +1,8 @@
 name: Preview packages
 
-# Build the unsigned macOS and Windows preview packages without releasing,
-# for testing on real machines or VMs. Runs on PRs that change the packaging
+# Build the unsigned macOS and Windows preview packages, and the Linux arm64
+# (Raspberry Pi) packages, without releasing, for testing on real machines or
+# VMs. Runs on PRs that change the packaging
 # scripts, the platform glue (crates/keywhere-app/src/sys) or the app's entry
 # points (lib.rs, main.rs), and by hand
 # from the Actions tab for any branch. It also runs the app's tests and
@@ -11,6 +12,7 @@ on:
     paths:
       - "packaging/macos/**"
       - "packaging/windows/**"
+      - "packaging/linux/**"
       - "crates/keywhere-app/examples/render_icon.rs"
       # macOS/Windows glue that the Linux PR checks don't compile.
       - "crates/keywhere-app/src/sys/**"
@@ -73,4 +75,41 @@ jobs:
             dist/*-portable.exe
             dist/*-setup.exe
             dist/*.msi
+          if-no-files-found: error
+
+  # Linux x86_64 is built and tested by the PR checks; arm64 only runs here
+  # and in release.yml. Same steps as release.yml's Linux job.
+  linux-arm64:
+    name: preview (linux arm64)
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux GPUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libfontconfig-dev \
+            libfreetype-dev libvulkan-dev libzstd-dev libasound2-dev clang \
+            xvfb xdotool xclip mesa-vulkan-drivers dbus
+      - name: App tests
+        run: cargo test --locked --release --workspace
+      - name: Build AppImage, .deb and .rpm
+        run: |
+          packaging/linux/build-appimage.sh
+          packaging/linux/build-packages.sh
+      - name: End-to-end test of the AppImage
+        run: |
+          cargo build --locked --release -p keywhere-core --example e2e_vault
+          cargo build --locked --release -p keywhere --example e2e_portal
+          tools/e2e/run.sh dist/Keywhere-*-aarch64.AppImage \
+            target/release/examples/e2e_vault target/release/examples/e2e_portal
+      - uses: actions/upload-artifact@v7
+        with:
+          name: preview-linux-arm64
+          path: |
+            dist/Keywhere-*-aarch64.AppImage
+            dist/keywhere_*_arm64.deb
+            dist/keywhere-*.aarch64.rpm
           if-no-files-found: error

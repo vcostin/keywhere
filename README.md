@@ -30,11 +30,12 @@ system and lists checksums. All files are also on
 
 | | Requires | Tested |
 |---|---|---|
-| Linux | 64‑bit x86; the .deb needs Ubuntu 22.04+ or Debian 12+ | Reference platform; each release runs end‑to‑end tests on the AppImage |
+| Linux | 64‑bit x86 or ARM (arm64) with a Vulkan driver, such as a Raspberry Pi 4 or 5; the .deb needs Ubuntu 22.04+ or Debian 12+ | Reference platform; each release runs end‑to‑end tests on both AppImages. arm64 not yet on real hardware |
 | macOS | macOS 11 or later, Apple silicon or Intel | Apple silicon (macOS 27); the Intel build not yet on real hardware ([#69](https://github.com/vcostin/keywhere/issues/69)) |
 | Windows | Windows 10 or 11, 64‑bit | Windows 11 ([#66](https://github.com/vcostin/keywhere/issues/66)); Windows 10 not yet |
 
-**Linux:** from [Releases](https://github.com/vcostin/keywhere/releases/latest) take
+**Linux:** from [Releases](https://github.com/vcostin/keywhere/releases/latest) take the
+`x86_64`/`amd64` files for a PC, the `aarch64`/`arm64` ones for a Raspberry Pi or other ARM board:
 * the **AppImage** (any distribution; updates itself): `chmod +x Keywhere-*.AppImage` and run it, or
 * the **.deb** (Debian, Ubuntu 22.04+) / **.rpm** (Fedora, openSUSE): install with your package
   manager (`sudo apt install ./keywhere_*.deb`, `sudo dnf install ./keywhere-*.rpm`, or

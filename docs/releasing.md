@@ -21,6 +21,11 @@ a sentence a user would understand. Admins can bypass in an emergency. There is 
    ./dist/Keywhere-*-x86_64.AppImage        # unlock, tray, Settings → Updates
    ```
 
+   Both scripts build for the machine's own architecture (`x86_64` or `aarch64`). The release
+   builds the arm64 AppImage, `.deb` and `.rpm` on GitHub's `ubuntu-22.04-arm` runner, with the
+   same tests and end‑to‑end run; the **Preview packages** workflow builds them without a
+   release, for trying on a Raspberry Pi.
+
 2. Bump `version` in the root `Cargo.toml` (`[workspace.package]`), run `cargo check` so
    `Cargo.lock` follows, commit.
 3. Tag and push:
@@ -136,7 +141,8 @@ The release's `platforms` jobs also build unsigned preview packages:
 `.app.zip`, the portable exe, setup exe and MSI). The Publish job downloads them with the Linux
 packages, writes `SHA256SUMS`, and attaches everything to the GitHub Release.
 `make-update-manifest.sh` lists the `.app.zip` files and the portable exe in
-`latest.json` (`macos-aarch64`, `macos-x86_64`, `windows-x86_64`) next to the AppImage. To
+`latest.json` (`macos-aarch64`, `macos-x86_64`, `windows-x86_64`) next to the AppImages (`linux-x86_64`,
+`linux-aarch64`). To
 build them without a release, run the
 **Preview packages** workflow from the Actions tab. It also runs on PRs that change these
 scripts.

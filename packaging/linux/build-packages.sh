@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build dist/keywhere_<version>-1_amd64.deb and dist/keywhere-<version>-1.x86_64.rpm
-# from target/release/keywhere (run build-appimage.sh first, or cargo build
+# Build dist/keywhere_<version>-1_<amd64|arm64>.deb and
+# dist/keywhere-<version>-1.<x86_64|aarch64>.rpm for the build machine's
+# architecture from target/release/keywhere (run build-appimage.sh first, or cargo build
 # --release). nfpm is pinned by version and SHA-256.
 #
 # deb/rpm installs belong to the system package manager: the in-app updater
@@ -9,8 +10,17 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
 
-NFPM_URL=https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
-NFPM_SHA=2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
+# KEYWHERE_ARCH is the Debian name; nfpm maps it to the RPM one.
+case $(uname -m) in
+  x86_64)
+    export KEYWHERE_ARCH=amd64 NFPM_PLATFORM=x86_64
+    NFPM_SHA=2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7 ;;
+  aarch64)
+    export KEYWHERE_ARCH=arm64 NFPM_PLATFORM=arm64
+    NFPM_SHA=d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c ;;
+  *) echo "error: no nfpm pinned for $(uname -m)" >&2; exit 1 ;;
+esac
+NFPM_URL=https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_$NFPM_PLATFORM.tar.gz
 
 TOOLS=$ROOT/target/package-tools
 mkdir -p "$TOOLS" "$ROOT/dist"
