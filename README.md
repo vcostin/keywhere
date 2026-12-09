@@ -30,7 +30,7 @@ system and lists checksums. All files are also on
 
 | | Requires | Tested |
 |---|---|---|
-| Linux | 64‑bit x86, or 64‑bit ARM with a 64‑bit system and a Vulkan driver, such as a Raspberry Pi 4 or 5 on 64‑bit Raspberry Pi OS 12+; the .deb needs Ubuntu 22.04+ or Debian 12+ | Reference platform; each release runs end‑to‑end tests on both AppImages. arm64 not yet on real hardware |
+| Linux | 64‑bit x86, or 64‑bit ARM with a 64‑bit system and a Vulkan driver, such as a Raspberry Pi 4 or 5 on 64‑bit Raspberry Pi OS 12+; the .deb needs Ubuntu 22.04+ or Debian 12+ | Reference platform; each release runs end‑to‑end tests on both AppImages. arm64: Raspberry Pi 5 (Raspberry Pi OS, Debian 13); Pi 4 not yet |
 | macOS | macOS 11 or later, Apple silicon or Intel | Apple silicon (macOS 27); the Intel build not yet on real hardware ([#69](https://github.com/vcostin/keywhere/issues/69)) |
 | Windows | Windows 10 or 11, 64‑bit | Windows 11 ([#66](https://github.com/vcostin/keywhere/issues/66)); Windows 10 not yet |
 
