@@ -1,0 +1,68 @@
+name: Preview packages (Windows)
+
+# Build the unsigned Windows preview (portable .exe, setup .exe and MSI)
+# without releasing, for testing on real machines or VMs. Runs the app's tests
+# and lints on Windows, so Windows-only code is checked before merging. Runs on
+# PRs that change the Windows packaging or app code Windows compiles, and by
+# hand from the Actions tab for any branch. Each OS has its own preview
+# workflow, so a change for one platform doesn't build the others.
+on:
+  pull_request:
+    paths:
+      - "packaging/windows/**"
+      # Shared app code: these files hold cfg(target_os) code for several
+      # platforms, which the Linux PR checks don't compile.
+      - "crates/keywhere-app/src/sys/**"
+      - "crates/keywhere-app/Cargo.toml"
+      - "crates/keywhere-app/build.rs"
+      - "crates/keywhere-app/src/lib.rs"
+      - "crates/keywhere-app/src/main.rs"
+      # Glue for other platforms only (the last matching pattern wins).
+      - "!crates/keywhere-app/src/sys/linux.rs"
+      - "!crates/keywhere-app/src/sys/wayland.rs"
+      - "!crates/keywhere-app/src/sys/integrate.rs"
+      - "!crates/keywhere-app/src/sys/picker.rs"
+      - "!crates/keywhere-app/src/sys/macos.rs"
+      - "!crates/keywhere-app/src/sys/instance/unix.rs"
+      - ".github/workflows/preview-windows.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: preview-windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    name: preview (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: App tests
+        run: cargo test --locked --release -p keywhere
+      # Same lints as release.yml's platform jobs, so Windows-only warnings
+      # fail the PR instead of the release.
+      - name: App lints
+        run: cargo clippy --locked --release -p keywhere --all-targets --features devtools -- -D warnings
+      - name: Package
+        shell: pwsh
+        run: |
+          packaging/windows/build-exe.ps1
+          packaging/windows/build-installers.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: preview-Windows
+          path: |
+            dist/*-portable.exe
+            dist/*-setup.exe
+            dist/*.msi
+          if-no-files-found: error

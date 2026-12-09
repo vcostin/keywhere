@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag `vX.Y.Z` matching the workspace version to publish a release:
-# the Linux AppImage, .deb and .rpm (one machine, one binary), a signed `latest.json` for the in-app updater, and
+# the Linux AppImage, .deb and .rpm for x86_64 and aarch64 (one machine and one binary per
+# architecture), a signed `latest.json` for the in-app updater, and
 # SHA256SUMS. See docs/releasing.md.
 on:
   push:
@@ -71,9 +72,17 @@ jobs:
   # (cache-warm only saves the PR `ci` profile), and saving a cold
   # release-profile target/ would slow this job and crowd out that cache.
   linux:
-    name: Linux (AppImage, .deb, .rpm)
-    # Oldest supported glibc: build on the oldest maintained runner.
-    runs-on: ubuntu-22.04
+    name: Linux ${{ matrix.arch }} (AppImage, .deb, .rpm)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported glibc: build on the oldest maintained runners.
+          # Native arm64 runner, no cross-compiling: the same tests and
+          # end-to-end run cover the aarch64 binary.
+          - { runner: ubuntu-22.04, arch: x86_64, deb: amd64 }
+          - { runner: ubuntu-22.04-arm, arch: aarch64, deb: arm64 }
+    runs-on: ${{ matrix.runner }}
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -114,7 +123,7 @@ jobs:
         run: |
           cargo build --locked --release -p keywhere-core --example e2e_vault
           cargo build --locked --release -p keywhere --example e2e_portal
-          tools/e2e/run.sh "dist/Keywhere-${{ steps.version.outputs.version }}-x86_64.AppImage" \
+          tools/e2e/run.sh "dist/Keywhere-${{ steps.version.outputs.version }}-${{ matrix.arch }}.AppImage" \
             target/release/examples/e2e_vault target/release/examples/e2e_portal
 
       - name: Build .deb and .rpm
@@ -124,9 +133,9 @@ jobs:
         run: |
           set -euo pipefail
           V=${{ steps.version.outputs.version }}
-          sudo apt-get install -y "./dist/keywhere_${V}-1_amd64.deb"
+          sudo apt-get install -y "./dist/keywhere_${V}-1_${{ matrix.deb }}.deb"
           /usr/bin/keywhere --version | grep "^Keywhere $V "
-          RPM="/dist/keywhere-${V}-1.x86_64.rpm"
+          RPM="/dist/keywhere-${V}-1.${{ matrix.arch }}.rpm"
           docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest sh -c \
             "dnf install -y -q $RPM && keywhere --version | grep '^Keywhere $V '"
           # The .rpm is not GPG-signed (integrity comes from SHA256SUMS).
@@ -135,9 +144,9 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-packages
+          name: linux-packages-${{ matrix.arch }}
           path: |
-            dist/Keywhere-*-x86_64.AppImage
+            dist/Keywhere-*.AppImage
             dist/keywhere_*.deb
             dist/keywhere-*.rpm
           if-no-files-found: error
@@ -162,8 +171,9 @@ jobs:
       - name: Linux packages
         uses: actions/download-artifact@v8
         with:
-          name: linux-packages
+          pattern: linux-packages-*
           path: dist
+          merge-multiple: true
 
       - name: macOS and Windows preview packages
         continue-on-error: true
@@ -224,9 +234,10 @@ jobs:
           set -euo pipefail
           V=${{ needs.linux.outputs.version }}
           # Fail before gh creates an empty release if an artifact vanished.
-          for f in "dist/Keywhere-$V-x86_64.AppImage" "dist/keywhere_${V}-1_amd64.deb" \
-                   "dist/keywhere-${V}-1.x86_64.rpm" dist/latest.json dist/latest.json.minisig \
-                   dist/SHA256SUMS; do
+          linux=("dist/Keywhere-$V-x86_64.AppImage" "dist/keywhere_${V}-1_amd64.deb"
+                 "dist/keywhere-${V}-1.x86_64.rpm" "dist/Keywhere-$V-aarch64.AppImage"
+                 "dist/keywhere_${V}-1_arm64.deb" "dist/keywhere-${V}-1.aarch64.rpm")
+          for f in "${linux[@]}" dist/latest.json dist/latest.json.minisig dist/SHA256SUMS; do
             [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }
           done
           # Mark it latest only if it is the highest version released so
@@ -240,8 +251,7 @@ jobs:
           shopt -s nullglob
           previews=(dist/Keywhere-*.dmg dist/Keywhere-*.app.zip dist/Keywhere-*-portable.exe dist/Keywhere-*-setup.exe dist/Keywhere-*.msi)
           gh release create "$GITHUB_REF_NAME" \
-            "dist/Keywhere-$V-x86_64.AppImage" "dist/keywhere_${V}-1_amd64.deb" \
-            "dist/keywhere-${V}-1.x86_64.rpm" "${previews[@]}" dist/latest.json dist/latest.json.minisig dist/SHA256SUMS \
+            "${linux[@]}" "${previews[@]}" dist/latest.json dist/latest.json.minisig dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" \
             --title "Keywhere $V" \
             --notes-file dist/NOTES.md \

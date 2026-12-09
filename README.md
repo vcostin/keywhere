@@ -14,7 +14,8 @@ Works with files from Password Safe and Password Gorilla. No cloud account, no s
 > **Status: v0.1.7, young but usable (M4 polish done, M5 packaging in progress).** The vault
 > engine is tested against Password Safe and Password Gorilla; the app unlocks, browses, searches,
 > copies, adds, edits, duplicates and deletes entries, generates passwords, and shows weak, reused
-> and expiring passwords. Linux is the reference platform; macOS (tested on Apple silicon) and
+> and expiring passwords. Linux is the reference platform (x86 and ARM, tested on a Raspberry Pi 5);
+> macOS (tested on Apple silicon) and
 > Windows (tested on Windows 11) are unsigned previews.
 > Every save keeps the previous file as `.ibak`. Keep backups anyway.
 
@@ -30,13 +31,14 @@ system and lists checksums. All files are also on
 
 | | Requires | Tested |
 |---|---|---|
-| Linux | 64‑bit x86; the .deb needs Ubuntu 22.04+ or Debian 12+ | Reference platform; each release runs end‑to‑end tests on the AppImage |
+| Linux | 64‑bit x86, or 64‑bit ARM with a 64‑bit system and a Vulkan driver, such as a Raspberry Pi 4 or 5 on 64‑bit Raspberry Pi OS 12+; the .deb needs Ubuntu 22.04+ or Debian 12+ | Reference platform; each release runs end‑to‑end tests on both AppImages. arm64: Raspberry Pi 5 (Raspberry Pi OS, Debian 13); Pi 4 not yet |
 | macOS | macOS 11 or later, Apple silicon or Intel | Apple silicon (macOS 27); the Intel build not yet on real hardware ([#69](https://github.com/vcostin/keywhere/issues/69)) |
 | Windows | Windows 10 or 11, 64‑bit | Windows 11 ([#66](https://github.com/vcostin/keywhere/issues/66)); Windows 10 not yet |
 
-**Linux:** from [Releases](https://github.com/vcostin/keywhere/releases/latest) take
+**Linux:** from [Releases](https://github.com/vcostin/keywhere/releases/latest) take the
+`x86_64`/`amd64` files for a PC, the `aarch64`/`arm64` ones for a Raspberry Pi or other ARM board:
 * the **AppImage** (any distribution; updates itself): `chmod +x Keywhere-*.AppImage` and run it, or
-* the **.deb** (Debian, Ubuntu 22.04+) / **.rpm** (Fedora, openSUSE): install with your package
+* the **.deb** (Debian, Ubuntu 22.04+, Raspberry Pi OS) / **.rpm** (Fedora, openSUSE): install with your package
   manager (`sudo apt install ./keywhere_*.deb`, `sudo dnf install ./keywhere-*.rpm`, or
   `sudo zypper install --allow-unsigned-rpm ./keywhere-*.rpm`).
 

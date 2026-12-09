@@ -110,7 +110,7 @@ Next for the engine:
 | **M2 Editor** | Add/edit/delete/move, groups drag & drop, generator, password history, expiry, safe save + conflict dialog |
 | **M3 Tray & quick access** | Tray popover, global hotkey, lock‑on‑sleep/screen‑lock, start minimised |
 | **M4 Polish (done)** | Settings page (auto‑lock, clipboard, close behaviour, theme, language), English/Romanian UI, dropdown + group combobox, group fold/new/delete, "No group" view, health views (weak/reused/expiring), favorites, light theme, Password Gorilla v2 read/write + upgrade. Favicons deferred. |
-| **M5 Ship** | Packages (done): AppImage, .deb, .rpm, macOS .dmg, Windows portable exe, setup and MSI. macOS and Windows are unsigned. In‑app updates with a minisign‑signed manifest and opt‑in checks (done). Next: reproducible builds. Flatpak only if asked. Code signing and notarization deferred (see §7) |
+| **M5 Ship** | Packages (done): AppImage, .deb, .rpm (Linux x86_64 and arm64), macOS .dmg, Windows portable exe, setup and MSI. macOS and Windows are unsigned. In‑app updates with a minisign‑signed manifest and opt‑in checks (done). Next: reproducible builds. Flatpak only if asked. Code signing and notarization deferred (see §7) |
 
 ## 6. Security posture (summary; full threat model in `docs/security/threat-model.md`)
 

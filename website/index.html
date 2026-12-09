@@ -412,21 +412,21 @@
                 </li>
               </ul>
               <ul class="platform-facts">
-                <li><span class="platform-facts-key">Requires:</span> 64‑bit x86 PC. The .deb needs Ubuntu 22.04+ or Debian 12+.</li>
-                <li><span class="platform-facts-key">Tested:</span> The reference platform. Each release runs end‑to‑end tests on the AppImage before it is published.</li>
+                <li><span class="platform-facts-key">Requires:</span> 64‑bit x86 PC, or a 64‑bit ARM board running a 64‑bit system with a Vulkan driver, such as a Raspberry Pi 4 or 5 on 64‑bit Raspberry Pi OS 12+. The .deb needs Ubuntu 22.04+ or Debian 12+.</li>
+                <li><span class="platform-facts-key">Tested:</span> The reference platform. Each release runs end‑to‑end tests on the x86 and ARM AppImages before it is published. ARM: Raspberry Pi 5 on Raspberry Pi OS (Debian 13); the Pi 4 hasn't been tested yet.</li>
               </ul>
               <details class="howto">
                 <summary>How to install</summary>
                 <!-- Commands appear only for files the latest release has; download.js fills in the names. -->
-                <div data-types="appimage" hidden>
+                <div data-types="appimage appimage-arm64" hidden>
                   <p>AppImage: make it executable, then run it.</p>
-                  <pre class="cmd" data-types="appimage"><code data-template="chmod +x {name}&#10;./{name}"></code></pre>
+                  <pre class="cmd" data-types="appimage appimage-arm64"><code data-template="chmod +x {name}&#10;./{name}"></code></pre>
                 </div>
-                <div data-types="deb rpm" hidden>
+                <div data-types="deb rpm deb-arm64 rpm-arm64" hidden>
                   <p>Package: install it with your package manager.</p>
-                  <pre class="cmd" data-types="deb"><code data-template="sudo apt install ./{name}"></code></pre>
-                  <pre class="cmd" data-types="rpm"><code data-template="sudo dnf install ./{name}"></code></pre>
-                  <pre class="cmd" data-types="rpm"><code data-template="sudo zypper install --allow-unsigned-rpm ./{name}"></code></pre>
+                  <pre class="cmd" data-types="deb deb-arm64"><code data-template="sudo apt install ./{name}"></code></pre>
+                  <pre class="cmd" data-types="rpm rpm-arm64"><code data-template="sudo dnf install ./{name}"></code></pre>
+                  <pre class="cmd" data-types="rpm rpm-arm64"><code data-template="sudo zypper install --allow-unsigned-rpm ./{name}"></code></pre>
                 </div>
                 <p>The tray icon works on KDE, and on GNOME with the AppIndicator extension.</p>
               </details>

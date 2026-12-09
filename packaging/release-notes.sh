@@ -14,6 +14,10 @@ cat <<NOTES
 * **Keywhere-$V-x86_64.AppImage**: any Linux distribution; updates itself from the app.
 * **keywhere_$V-1_amd64.deb**: Debian, Ubuntu 22.04+.
 * **keywhere-$V-1.x86_64.rpm**: Fedora, openSUSE.
+* Raspberry Pi 4/5 and other 64-bit ARM (needs a 64-bit system, such as 64-bit
+  Raspberry Pi OS 12+, and a Vulkan driver):
+  **Keywhere-$V-aarch64.AppImage**, **keywhere_$V-1_arm64.deb**,
+  **keywhere-$V-1.aarch64.rpm**.
 
 **Preview, unsigned** (not code-signed or notarized yet). Like the Linux
 build they have a tray icon (menu bar / notification area), lock with the

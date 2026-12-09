@@ -1,6 +1,6 @@
 # .deb and .rpm from the release binary (packaging/linux/build-packages.sh).
 name: keywhere
-arch: amd64
+arch: ${KEYWHERE_ARCH}
 platform: linux
 version: ${KEYWHERE_VERSION}
 release: 1
