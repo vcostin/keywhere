@@ -3,8 +3,8 @@ name: Preview packages (Linux arm64)
 # Build the Linux arm64 (Raspberry Pi) AppImage, .deb and .rpm without
 # releasing, for testing on real hardware. Linux x86_64 is built and tested by
 # the PR checks; arm64 only runs here and in release.yml, with the same steps
-# as release.yml's Linux job. A separate workflow from preview.yml, so Linux
-# packaging changes don't also build the macOS and Windows previews.
+# as release.yml's Linux job. Each OS has its own preview workflow, so a
+# change for one platform doesn't build the others.
 on:
   pull_request:
     paths:

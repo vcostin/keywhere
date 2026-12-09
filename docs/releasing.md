@@ -143,9 +143,10 @@ packages, writes `SHA256SUMS`, and attaches everything to the GitHub Release.
 `make-update-manifest.sh` lists the `.app.zip` files and the portable exe in
 `latest.json` (`macos-aarch64`, `macos-x86_64`, `windows-x86_64`) next to the AppImages (`linux-x86_64`,
 `linux-aarch64`). To
-build them without a release, run the
-**Preview packages** workflow from the Actions tab. It also runs on PRs that change these
-scripts.
+build them without a release, run **Preview packages (macOS)** or **Preview packages
+(Windows)** from the Actions tab. Each also runs on PRs that change that platform's packaging
+scripts or app code it compiles; one workflow per OS, so a change for one platform doesn't
+build the others.
 
 They stay "preview" until they are code-signed (Apple Developer ID plus notarization, and
 Windows code signing) and have been tested on real machines.
