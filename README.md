@@ -11,12 +11,11 @@ Works with files from Password Safe and Password Gorilla. No cloud account, no s
 
 <p align="center"><b><a href="https://vcostin.github.io/keywhere/#download">Download Keywhere</a></b> for Linux, macOS and Windows · <a href="https://vcostin.github.io/keywhere/">Website</a></p>
 
-> **Status: v0.1.7, young but usable (M4 polish done, M5 packaging in progress).** The vault
+> **Status: v0.1.8, young but usable (M4 polish done, M5 packaging in progress).** The vault
 > engine is tested against Password Safe and Password Gorilla; the app unlocks, browses, searches,
 > copies, adds, edits, duplicates and deletes entries, generates passwords, and shows weak, reused
 > and expiring passwords. Linux is the reference platform (x86 and ARM, tested on a Raspberry Pi 5);
-> macOS (tested on Apple silicon) and
-> Windows (tested on Windows 11) are unsigned previews.
+> macOS (tested on Apple silicon) and Windows (tested on Windows 11) are unsigned previews.
 > Every save keeps the previous file as `.ibak`. Keep backups anyway.
 
 <p align="center"><img src="docs/screenshots/browser.png" width="820" alt="Keywhere vault browser"></p>
