@@ -18,6 +18,7 @@ const TYPES = [
   {
     id: "appimage",
     os: "linux",
+    arch: "x86_64",
     test: /-x86_64\.AppImage$/i,
     kind: "AppImage",
     tag: "recommended",
@@ -26,6 +27,7 @@ const TYPES = [
   {
     id: "deb",
     os: "linux",
+    arch: "x86_64",
     test: /_amd64\.deb$/i,
     kind: ".deb",
     desc: "Debian, Ubuntu 22.04+. Install the next .deb to update.",
@@ -33,6 +35,7 @@ const TYPES = [
   {
     id: "rpm",
     os: "linux",
+    arch: "x86_64",
     test: /\.x86_64\.rpm$/i,
     kind: ".rpm",
     desc: "Fedora, openSUSE. Install the next .rpm to update.",
@@ -40,23 +43,26 @@ const TYPES = [
   {
     id: "appimage-arm64",
     os: "linux",
+    arch: "arm64",
     test: /-aarch64\.AppImage$/i,
     kind: "AppImage, ARM",
-    desc: "Raspberry Pi 4 and 5, other 64-bit ARM. Updates itself from the app.",
+    desc: "Raspberry Pi 4 and 5 with a 64-bit system, other 64-bit ARM. Updates itself from the app.",
   },
   {
     id: "deb-arm64",
     os: "linux",
+    arch: "arm64",
     test: /_arm64\.deb$/i,
     kind: ".deb, ARM",
-    desc: "Raspberry Pi OS, Debian, Ubuntu 22.04+ on 64-bit ARM.",
+    desc: "Raspberry Pi OS 12+ (64-bit), Debian 12+, Ubuntu 22.04+ on 64-bit ARM. Install the next .deb to update.",
   },
   {
     id: "rpm-arm64",
     os: "linux",
+    arch: "arm64",
     test: /\.aarch64\.rpm$/i,
     kind: ".rpm, ARM",
-    desc: "Fedora, openSUSE on 64-bit ARM.",
+    desc: "Fedora, openSUSE on 64-bit ARM. Install the next .rpm to update.",
   },
   {
     id: "mac-arm64",
@@ -104,7 +110,10 @@ const SIDE_FILES = [
 ];
 const SUMS_FILE = /^SHA256SUMS$/;
 
-/** The file the big button downloads, per OS, first match wins. macOS needs a choice, so it scrolls. */
+/**
+ * The file the big button downloads, per OS (Linux: per CPU), first match wins. macOS needs a
+ * choice, so it scrolls.
+ */
 const PRIMARY = { linux: ["appimage"], "linux-arm64": ["appimage-arm64"], windows: ["win-setup", "win-portable"] };
 const OS_NAMES = { linux: "Linux", macos: "macOS", windows: "Windows" };
 
@@ -123,6 +132,33 @@ function detectOs() {
   }
   if (/Linux|X11|CrOS/i.test(platform + ua)) return "linux";
   return "unknown";
+}
+
+/**
+ * The CPU of a Linux visitor: "arm64", "x86_64", or "32bit" (32-bit x86 or ARM, e.g. 32-bit
+ * Raspberry Pi OS, which none of the builds run on). Firefox names it in the user agent
+ * ("X11; Linux aarch64"); Chromium freezes that to x86_64 but keeps navigator.platform
+ * ("Linux aarch64", "Linux armv7l") and has client hints, read later by refineLinuxArch.
+ * Unknown counts as x86_64, the common case.
+ */
+function detectLinuxArch() {
+  const s = `${navigator.platform || ""} ${navigator.userAgent}`;
+  if (/aarch64|arm64/i.test(s)) return "arm64";
+  if (/armv[5-8]|armhf|\bi[3-6]86\b/i.test(s) && !/x86_64|amd64/i.test(s)) return "32bit";
+  return "x86_64";
+}
+
+/** Chromium's client hints, when the browser has them: more reliable than the strings above. */
+async function refineLinuxArch() {
+  try {
+    const h = await navigator.userAgentData?.getHighEntropyValues?.(["architecture", "bitness"]);
+    if (!h?.architecture) return;
+    if (h.bitness === "32") linuxArch = "32bit";
+    else if (h.architecture === "arm") linuxArch = "arm64";
+    else if (h.architecture === "x86") linuxArch = "x86_64";
+  } catch {
+    // No hints: keep what the strings said.
+  }
 }
 
 function formatBytes(n) {
@@ -155,9 +191,8 @@ const sumsLink = $("sums-link");
 const otherFiles = $("other-files");
 
 const os = detectOs();
-// Linux browsers name the CPU in the user agent ("X11; Linux aarch64"). A Pi gets the ARM
-// AppImage on the big button, and never the x86 one.
-const linuxArm = os === "linux" && /aarch64|arm64|armv8/i.test(navigator.userAgent + (navigator.platform || ""));
+// A Pi gets the ARM AppImage on the big button, and never the x86 one.
+let linuxArch = os === "linux" ? detectLinuxArch() : "";
 const cards = [...document.querySelectorAll(".platform[data-os]")];
 
 function markYours() {
@@ -329,9 +364,18 @@ function renderPrimary(byType, version) {
     else setCta(`Latest: ${version}. `, "Pick your platform", "download");
     return;
   }
-  const name = OS_NAMES[os];
-  const pick = (PRIMARY[linuxArm ? "linux-arm64" : os] ?? []).map((id) => [TYPES.find((t) => t.id === id), byType.get(id)[0]]).find(([, a]) => a);
-  const hasAny = TYPES.some((t) => t.os === os && byType.get(t.id).length);
+  if (os === "linux" && linuxArch === "32bit") {
+    primary.href = "#dl-linux";
+    primaryLabel.textContent = "See Linux requirements";
+    primaryMeta.textContent = `Version ${version}`;
+    setCta("Keywhere needs a 64-bit system. On a Raspberry Pi, install the 64-bit Raspberry Pi OS. ", "Linux downloads", "dl-linux");
+    return;
+  }
+  const arm = os === "linux" && linuxArch === "arm64";
+  const name = arm ? "Linux (ARM)" : OS_NAMES[os];
+  const pick = (PRIMARY[arm ? "linux-arm64" : os] ?? []).map((id) => [TYPES.find((t) => t.id === id), byType.get(id)[0]]).find(([, a]) => a);
+  const mine = (t) => t.os === os && (os !== "linux" || t.arch === (arm ? "arm64" : "x86_64"));
+  const hasAny = TYPES.some((t) => mine(t) && byType.get(t.id).length);
   if (pick) {
     const [type, asset] = pick;
     primary.href = safeUrl(asset.browser_download_url) ?? LATEST;
@@ -350,7 +394,8 @@ function renderPrimary(byType, version) {
     primary.href = "#download";
     primaryLabel.textContent = "See all downloads";
     primaryMeta.textContent = `Version ${version}`;
-    setCta(`Version ${version} has no ${name} build. `, "See all downloads", "download");
+    if (os === "linux") setCta(`Version ${version} has no ${arm ? "ARM" : "x86"} build. `, "All Linux downloads", "dl-linux");
+    else setCta(`Version ${version} has no ${name} build. `, "See all downloads", "download");
   }
 }
 
@@ -387,6 +432,7 @@ async function main() {
   });
   if (sums) sumsLink.href = safeUrl(sums.browser_download_url) ?? LATEST;
 
+  if (os === "linux") await refineLinuxArch();
   renderCards(byType, version);
   showCommands(byType, sums);
   renderOther(other);
