@@ -23,7 +23,7 @@ a sentence a user would understand. Admins can bypass in an emergency. There is 
 
    Both scripts build for the machine's own architecture (`x86_64` or `aarch64`). The release
    builds the arm64 AppImage, `.deb` and `.rpm` on GitHub's `ubuntu-22.04-arm` runner, with the
-   same tests and end‑to‑end run; the **Preview packages** workflow builds them without a
+   same tests and end‑to‑end run; the **Preview packages (Linux arm64)** workflow builds them without a
    release, for trying on a Raspberry Pi.
 
 2. Bump `version` in the root `Cargo.toml` (`[workspace.package]`), run `cargo check` so
