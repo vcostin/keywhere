@@ -27,7 +27,7 @@ use twofish::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use twofish::Twofish;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::Error;
+use crate::{fill_random, random, Error};
 
 const TAG: &[u8; 4] = b"PWS3";
 const EOF_MARKER: &[u8; 16] = b"PWS3-EOFPWS3-EOF";
@@ -73,6 +73,12 @@ pub struct RawDb {
     pub records: Vec<Vec<Field>>,
 }
 
+/// Bytes a field with a `len`-byte payload takes: 5 bytes of length and type,
+/// the payload, padded to whole blocks (at least one).
+fn padded_len(len: usize) -> usize {
+    (5 + len).max(BLOCK).div_ceil(BLOCK) * BLOCK
+}
+
 fn stretch(password: &[u8], salt: &[u8], iterations: u32) -> Zeroizing<[u8; 32]> {
     let mut h = Sha256::new();
     h.update(password);
@@ -105,12 +111,6 @@ fn ecb_encrypt_32(cipher: &Twofish, input: &[u8; 32]) -> [u8; 32] {
         cipher.encrypt_block(chunk.into());
     }
     out
-}
-
-fn random<const N: usize>() -> Result<[u8; N], Error> {
-    let mut b = [0u8; N];
-    getrandom::fill(&mut b).map_err(|_| Error::Rng)?;
-    Ok(b)
 }
 
 /// The stretched key, pinned in RAM: heap-boxed so it never moves,
@@ -158,7 +158,6 @@ impl Drop for LockedKey {
     fn drop(&mut self) {
         // Zeroizing wipes the bytes when the box drops; unlock afterwards is
         // fine (the page stays resident until then).
-        use zeroize::Zeroize;
         self.key.zeroize();
         #[cfg(unix)]
         if self.locked {
@@ -202,6 +201,12 @@ impl KeyMaterial {
             hp: Sha256::digest(self.p_prime.get()).into(),
         }
     }
+
+    /// Is the stretched key locked in RAM (`mlock` succeeded)? False on
+    /// Windows, and wherever the memory-lock limit is too low.
+    pub fn in_locked_memory(&self) -> bool {
+        self.p_prime.locked()
+    }
 }
 
 /// See [`KeyMaterial::check`]. Holds no secret beyond what the file holds.
@@ -218,14 +223,6 @@ impl KeyCheck {
         let p = stretch(password, &self.salt, self.iterations);
         let hp: [u8; 32] = Sha256::digest(&p[..]).into();
         bool::from(hp.ct_eq(&self.hp))
-    }
-}
-
-impl KeyMaterial {
-    /// Is the stretched key locked in RAM (`mlock` succeeded)? False on
-    /// Windows, and wherever the memory-lock limit is too low.
-    pub fn in_locked_memory(&self) -> bool {
-        self.p_prime.locked()
     }
 }
 
@@ -357,7 +354,7 @@ fn field_spans(plain: &[u8]) -> Result<Vec<Span>, ()> {
             return Err(());
         }
         spans.push((plain[pos + 4], start, end));
-        pos += (5 + len).max(BLOCK).div_ceil(BLOCK) * BLOCK;
+        pos += padded_len(len);
     }
     Ok(spans)
 }
@@ -417,7 +414,7 @@ fn assemble(plain: &[u8], spans: Vec<Span>) -> Result<Parsed, ()> {
 /// first (see `parse_authenticated`).
 #[cfg(fuzzing)]
 #[doc(hidden)]
-pub fn fuzz_parse_plaintext(plain: &[u8]) -> Option<(Vec<Field>, Vec<Vec<Field>>)> {
+pub fn fuzz_parse_plaintext(plain: &[u8]) -> Option<Parsed> {
     if !plain.len().is_multiple_of(BLOCK) {
         return None;
     }
@@ -433,7 +430,7 @@ fn push_field(
 ) -> Result<(), Error> {
     mac.update(data);
     let len = u32::try_from(data.len()).map_err(|_| Error::Corrupt("field too large"))?;
-    let total = (5 + data.len()).max(BLOCK).div_ceil(BLOCK) * BLOCK;
+    let total = padded_len(data.len());
     let start = out.len();
     out.extend_from_slice(&len.to_le_bytes());
     out.push(kind);
@@ -441,7 +438,7 @@ fn push_field(
     // Pad with random bytes, as Password Safe does.
     let pad = total - (5 + data.len());
     let mut padding = vec![0u8; pad];
-    getrandom::fill(&mut padding).map_err(|_| Error::Rng)?;
+    fill_random(&mut padding)?;
     out.extend_from_slice(&padding);
     debug_assert_eq!(out.len() - start, total);
     Ok(())

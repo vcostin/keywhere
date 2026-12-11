@@ -28,7 +28,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::psafe3::Field;
-use crate::Error;
+use crate::{random, random_uuid, Error};
 
 const HEADER_LEN: usize = 8 + 20 + 20 + 8;
 const BLOCK: usize = 8;
@@ -96,12 +96,6 @@ pub struct RawDbV2 {
     pub prefs: String,
     pub utf8: bool,
     pub records: Vec<Vec<Field>>,
-}
-
-fn random<const N: usize>() -> Result<[u8; N], Error> {
-    let mut b = [0u8; N];
-    getrandom::fill(&mut b).map_err(|_| Error::Rng)?;
-    Ok(b)
 }
 
 /// Reverse the bytes of every 32-bit word (Password Safe 1.x/2.x quirk).
@@ -307,12 +301,9 @@ pub fn encode(db: &RawDbV2, key: &V2Key) -> Result<Vec<u8>, Error> {
         match rec.iter().find(|f| f.kind == UUID && f.data.len() == 16) {
             Some(u) => ordered.push(u),
             None => {
-                let mut u: [u8; 16] = random()?;
-                u[6] = (u[6] & 0x0f) | 0x40;
-                u[8] = (u[8] & 0x3f) | 0x80;
                 generated = Field {
                     kind: UUID,
-                    data: u.to_vec(),
+                    data: random_uuid()?.to_vec(),
                 };
                 ordered.push(&generated);
             }
