@@ -186,7 +186,7 @@ impl EntryEditor {
             })
             .detach();
         }
-        window.focus(&title.focus_handle(cx));
+        window.focus(&title.focus_handle(cx), cx);
 
         let mut this = Self {
             target: record.and_then(|r| r.uuid()).map(<[u8]>::to_vec),
@@ -394,7 +394,7 @@ impl EntryEditor {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.group_menu = !this.group_menu;
                                 this.group_hl = 0;
-                                window.focus(&this.group.focus_handle(cx));
+                                window.focus(&this.group.focus_handle(cx), cx);
                                 cx.notify();
                             }))
                             .child(

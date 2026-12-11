@@ -63,7 +63,7 @@ impl UnlockView {
         });
         cx.subscribe_in(&password, window, |this, _, ev, window, cx| match ev {
             FieldEvent::Submit if this.creating.is_some() => {
-                window.focus(&this.confirm.focus_handle(cx))
+                window.focus(&this.confirm.focus_handle(cx), cx)
             }
             FieldEvent::Submit => this.unlock(window, cx),
             FieldEvent::Changed => {
@@ -88,7 +88,7 @@ impl UnlockView {
             FieldEvent::Escape => this.cancel_create(window, cx),
         })
         .detach();
-        window.focus(&password.focus_handle(cx));
+        window.focus(&password.focus_handle(cx), cx);
         Self {
             path,
             password,
@@ -174,7 +174,7 @@ impl UnlockView {
                             }
                             .into(),
                         );
-                        window.focus(&this.password.focus_handle(cx));
+                        window.focus(&this.password.focus_handle(cx), cx);
                     }
                 }
                 cx.notify();
@@ -239,7 +239,7 @@ impl UnlockView {
         config::remember_vault(&p);
         self.path = Some(p);
         self.error = None;
-        window.focus(&self.password.focus_handle(cx));
+        window.focus(&self.password.focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -306,7 +306,7 @@ impl UnlockView {
         self.confirm.update(cx, |f, cx| f.clear(cx));
         self.creating = Some(path);
         self.error = None;
-        window.focus(&self.password.focus_handle(cx));
+        window.focus(&self.password.focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -317,7 +317,7 @@ impl UnlockView {
         }
         self.leave_create(cx);
         self.error = None;
-        window.focus(&self.password.focus_handle(cx));
+        window.focus(&self.password.focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -346,14 +346,14 @@ impl UnlockView {
                 )
                 .into(),
             );
-            window.focus(&self.password.focus_handle(cx));
+            window.focus(&self.password.focus_handle(cx), cx);
             cx.notify();
             return;
         }
         if self.confirm.read(cx).text() != pw.as_str() {
             self.confirm.update(cx, |f, cx| f.clear(cx));
             self.error = Some(crate::i18n::t("The passwords don't match.").into());
-            window.focus(&self.confirm.focus_handle(cx));
+            window.focus(&self.confirm.focus_handle(cx), cx);
             cx.notify();
             return;
         }
@@ -394,7 +394,7 @@ impl UnlockView {
                             )
                             .into(),
                         });
-                        window.focus(&this.password.focus_handle(cx));
+                        window.focus(&this.password.focus_handle(cx), cx);
                         if let Some(p) = this.queued_open.take() {
                             let err = this.error.take();
                             this.set_path(p, window, cx);
@@ -415,18 +415,18 @@ impl UnlockView {
         let m = &ks.modifiers;
         match ks.key.as_str() {
             // Ctrl+N (⌘N): new vault, as "new database" in Password Safe.
-            "n" if m.secondary() && !m.alt && !m.shift && self.creating.is_none() => {
+            "n" if m.secondary(cx) && !m.alt && !m.shift && self.creating.is_none() => {
                 self.choose_new(window, cx);
                 cx.stop_propagation();
             }
             // Tab / Shift+Tab between the two password fields.
-            "tab" if self.creating.is_some() && !m.secondary() && !m.alt => {
+            "tab" if self.creating.is_some() && !m.secondary(cx) && !m.alt => {
                 let to = if self.password.focus_handle(cx).is_focused(window) {
                     &self.confirm
                 } else {
                     &self.password
                 };
-                window.focus(&to.focus_handle(cx));
+                window.focus(&to.focus_handle(cx), cx);
                 cx.stop_propagation();
             }
             _ => {}

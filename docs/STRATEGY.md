@@ -90,10 +90,11 @@ A silent gap looks unfinished; a named non‑goal looks intentional.
 
 ## Platform risk
 
-The biggest long‑term risk is the UI stack, not the engine. GPUI has had no crates.io release
-since 0.2.2, Keywhere carries vendored patches, and some dependency majors (RustCrypto) are held
-back for it. The choice between staying on GPUI and moving to Tauri 2 waits until Discord publishes
-its GPUI migration, which should show whether GPUI gets real releases. `keywhere-core` has no UI
+The biggest long‑term risk is the UI stack, not the engine. GPUI now has its own repository
+(zed-industries/gpui) and real crates.io releases. Since 0.3.0 Keywhere uses it unmodified, with no
+vendored patches and no held‑back dependency majors. Pre‑1.0 releases can still break the API, and
+GPUI follows the latest stable Rust, so each GPUI bump may need a toolchain bump. The choice between
+staying on GPUI and moving to Tauri 2 waits until Discord publishes its GPUI migration. `keywhere-core` has no UI
 dependency and stays either way.
 
 ## Security stance

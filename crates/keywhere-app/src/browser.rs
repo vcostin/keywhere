@@ -276,7 +276,7 @@ impl Browser {
             }
             FieldEvent::Escape => {
                 this.search.update(cx, |f, cx| f.clear(cx));
-                window.focus(&this.focus);
+                window.focus(&this.focus, cx);
             }
         })
         .detach();
@@ -316,7 +316,7 @@ impl Browser {
         };
 
         let focus = cx.focus_handle();
-        window.focus(&focus);
+        window.focus(&focus, cx);
         let (sidebar_w, list_w) = config::pane_widths().unwrap_or((SIDEBAR_W, LIST_W));
         let mut this = Self {
             path,
@@ -370,7 +370,7 @@ impl Browser {
         if self.editor.is_none() && self.confirm_delete.is_none() {
             // `--show` / the shortcut: a new search replaces the last one.
             self.search.update(cx, |s, cx| s.select_everything(cx));
-            window.focus(&self.search.focus_handle(cx));
+            window.focus(&self.search.focus_handle(cx), cx);
         }
     }
 
@@ -584,7 +584,7 @@ impl Browser {
         }
         // Never silently replace an open form; focus it instead.
         if let Some((ed, _)) = &self.editor {
-            window.focus(&ed.focus_handle(cx));
+            window.focus(&ed.focus_handle(cx), cx);
             return;
         }
         let record = if new {
@@ -600,7 +600,7 @@ impl Browser {
         let sub = cx.subscribe_in(&ed, window, |this, ed, ev, window, cx| match ev {
             EditorEvent::Cancel => {
                 this.editor = None;
-                window.focus(&this.focus);
+                window.focus(&this.focus, cx);
                 cx.notify();
             }
             EditorEvent::Save => this.commit_editor(ed.clone(), window, cx),
@@ -650,7 +650,7 @@ impl Browser {
         self.vault_mut().prune_empty_groups();
         self.rebuild(Some(uuid), cx);
         self.persist(false, cx);
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -706,13 +706,13 @@ impl Browser {
             uuid,
             keywhere_core::display_safe(r.title()).into_owned().into(),
         ));
-        window.focus(&self.dialog_focus);
+        window.focus(&self.dialog_focus, cx);
         cx.notify();
     }
 
     fn cancel_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.confirm_delete = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -720,7 +720,7 @@ impl Browser {
         let Some((uuid, _)) = self.confirm_delete.take() else {
             return;
         };
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         if self.read_only() {
             return;
         }
@@ -746,13 +746,13 @@ impl Browser {
             FieldEvent::Submit => this.do_upgrade(window, cx),
             FieldEvent::Escape => {
                 this.upgrade = None;
-                window.focus(&this.focus);
+                window.focus(&this.focus, cx);
                 cx.notify();
             }
             FieldEvent::Changed => {}
         })
         .detach();
-        window.focus(&f.focus_handle(cx));
+        window.focus(&f.focus_handle(cx), cx);
         self.upgrade = Some((f, None));
         cx.notify();
     }
@@ -825,7 +825,7 @@ impl Browser {
                     .unwrap_or_default(),
             )],
         ));
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -903,7 +903,7 @@ impl Browser {
                                 .gap_2()
                                 .child(btn("up-cancel", crate::i18n::t("Cancel"), false).on_click(cx.listener(|t, _, w, cx| {
                                     t.upgrade = None;
-                                    w.focus(&t.focus);
+                                    w.focus(&t.focus, cx);
                                     cx.notify();
                                 })))
                                 .child(btn("up-go", crate::i18n::t("Upgrade"), true).on_click(cx.listener(|t, _, w, cx| t.do_upgrade(w, cx)))),
@@ -921,7 +921,7 @@ impl Browser {
             FieldEvent::Submit => this.create_group(window, cx),
             FieldEvent::Escape => {
                 this.new_group = None;
-                window.focus(&this.focus);
+                window.focus(&this.focus, cx);
                 cx.notify();
             }
             FieldEvent::Changed => {
@@ -932,7 +932,7 @@ impl Browser {
             }
         })
         .detach();
-        window.focus(&f.focus_handle(cx));
+        window.focus(&f.focus_handle(cx), cx);
         self.new_group = Some((parent, f, None));
         cx.notify();
     }
@@ -969,7 +969,7 @@ impl Browser {
                 "Group created; v2 files keep it only once it has an entry",
             ));
         }
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -1236,7 +1236,7 @@ impl Browser {
                                 .child(btn("ng-cancel", "Cancel", false).on_click(cx.listener(
                                     |t, _, w, cx| {
                                         t.new_group = None;
-                                        w.focus(&t.focus);
+                                        w.focus(&t.focus, cx);
                                         cx.notify();
                                     },
                                 )))
@@ -2059,7 +2059,7 @@ impl Browser {
                             .collect::<Vec<_>>()
                     }),
                 )
-                .track_scroll(self.scroll.clone())
+                .track_scroll(&self.scroll)
                 .flex_1()
                 .into_any_element()
             })
@@ -2186,7 +2186,8 @@ impl Browser {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
-                            .child(sub),
+                            // Username: kept out of GPUI's element arena.
+                            .child(crate::secret_text::SecretText::new(sub)),
                     ),
             )
             .when_some(exp_badge, |d, (t, col)| {
@@ -2322,14 +2323,14 @@ impl Browser {
             2 => WARN,
             _ => OK,
         };
-        let pw_shown: SharedString = if self.revealed {
+        let pw_shown = if self.revealed {
             // Hidden again after REVEAL_FOR or on lock; the Arc is wiped by
             // secret_text::sweep once GPUI drops it.
             crate::secret_text::display(pw)
         } else if pw.is_empty() {
-            "—".into()
+            crate::secret_text::SecretText::new("—")
         } else {
-            "••••••••••••".into()
+            crate::secret_text::SecretText::new("••••••••••••")
         };
 
         let mut fields = div()
@@ -2802,7 +2803,7 @@ impl Render for Browser {
             .text_size(px(12.5))
             .on_action(cx.listener(|_, _: &Lock, _, cx| cx.emit(BrowserEvent::LockRequested)))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
-                window.focus(&this.search.focus_handle(cx))
+                window.focus(&this.search.focus_handle(cx), cx)
             }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                 let p = this

@@ -500,7 +500,7 @@ impl TextField {
         // Word-wise: ⌥ on macOS, Ctrl elsewhere. To the line's end: ⌘ on macOS.
         let word = if mac { m.alt } else { m.control };
         let whole_line = mac && m.platform;
-        let shortcut = m.secondary() && !m.alt;
+        let shortcut = m.secondary(cx) && !m.alt;
         let shift = m.shift;
         let before = self.buf.len();
         let mut changed = false;
@@ -543,7 +543,7 @@ impl TextField {
             }
             "z" if shortcut => changed = self.step_history(!shift),
             "y" if m.control && !mac => changed = self.step_history(false),
-            "enter" if self.multiline && !m.secondary() => {
+            "enter" if self.multiline && !m.secondary(cx) => {
                 self.insert("\n", EditKind::Other);
                 changed = true;
             }
@@ -595,7 +595,7 @@ impl TextField {
                 self.move_to(i, shift);
             }
             "home" => {
-                let i = if self.multiline && !m.secondary() {
+                let i = if self.multiline && !m.secondary(cx) {
                     self.line_start(self.cursor)
                 } else {
                     0
@@ -603,7 +603,7 @@ impl TextField {
                 self.move_to(i, shift);
             }
             "end" => {
-                let i = if self.multiline && !m.secondary() {
+                let i = if self.multiline && !m.secondary(cx) {
                     self.line_end(self.cursor)
                 } else {
                     self.buf.len()
@@ -645,7 +645,7 @@ impl TextField {
     }
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         let i = self.index_at(ev.position);
         match ev.click_count {
             2 => {
@@ -694,7 +694,7 @@ impl TextField {
         if self.masked() {
             "•".repeat(s.chars().count()).into()
         } else if self.secret || self.sensitive {
-            crate::secret_text::display(s)
+            crate::secret_text::shared(s)
         } else {
             SharedString::from(s.to_string())
         }
@@ -744,7 +744,7 @@ impl TextField {
             row = row.child(
                 div()
                     .when(selected(a), |d| d.bg(ca(FOCUS, 0x4d)))
-                    .child(self.shown(&line[a..b])),
+                    .child(crate::secret_text::SecretText::new(self.shown(&line[a..b]))),
             );
         }
         if caret_at == Some(line.len()) {
@@ -759,7 +759,9 @@ impl Render for TextField {
         let focused = self.focus.is_focused(window);
         let empty = self.buf.is_empty();
         let font = px(if self.large { 14. } else { 12.5 });
-        self.rows.borrow_mut().clear();
+        // A new Vec, not clear(): the old buffer is freed and so zeroed by
+        // the allocator, rather than keeping last frame's inline strings.
+        drop(std::mem::take(&mut *self.rows.borrow_mut()));
 
         let body = if empty {
             // The caret is an overlay so the placeholder doesn't shift when
@@ -789,7 +791,8 @@ impl Render for TextField {
                         .is_some_and(|r| r.start <= offset && offset < r.end);
                 // Record where the line is drawn, for mouse hit-testing.
                 let rows = self.rows.clone();
-                let shown = self.shown(line);
+                // Boxed: the canvas closure lives in GPUI's element arena.
+                let shown = Box::new(self.shown(line));
                 let (start, stop) = (offset, end);
                 let probe = canvas(
                     move |bounds, window, _| {
@@ -806,12 +809,12 @@ impl Render for TextField {
                         let shaped =
                             window
                                 .text_system()
-                                .shape_line(shown.clone(), size, &[run], None);
+                                .shape_line((*shown).clone(), size, &[run], None);
                         rows.borrow_mut().push(Row {
                             bounds,
                             start,
                             end: stop,
-                            shown,
+                            shown: *shown,
                             shaped,
                         });
                     },
@@ -902,6 +905,7 @@ impl Render for TextField {
                     offset: gpui::point(px(0.), px(0.)),
                     blur_radius: px(1.),
                     spread_radius: px(2.),
+                    inset: false,
                 }])
             })
             .cursor_text()

@@ -21,7 +21,7 @@
 //! v2 has NO integrity protection (no HMAC) and a weak, unstretched KDF.
 //! Keywhere supports it for compatibility only and says so in the UI.
 
-use blowfish::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
+use blowfish::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use blowfish::Blowfish;
 use sha1::{Digest, Sha1};
 use subtle::ConstantTimeEq;
@@ -123,13 +123,7 @@ fn sha1_iv0(msg: &[u8]) -> [u8; 20] {
     }
     padded.extend_from_slice(&bits.to_be_bytes());
     let mut state = [0u32; 5];
-    let blocks: Vec<GenericArray<u8, _>> = padded
-        .as_chunks::<64>()
-        .0
-        .iter()
-        .map(|c| GenericArray::clone_from_slice(c))
-        .collect();
-    sha1::compress(&mut state, &blocks);
+    sha1::block_api::compress(&mut state, padded.as_chunks::<64>().0);
     let mut out = [0u8; 20];
     for (i, w) in state.iter().enumerate() {
         out[i * 4..i * 4 + 4].copy_from_slice(&w.to_be_bytes());
@@ -147,7 +141,7 @@ fn compute_hrnd(rnd: &[u8; 8], password: &[u8]) -> [u8; 20] {
     let mut block = *rnd;
     swap_words(&mut block);
     for _ in 0..1000 {
-        bf.encrypt_block(GenericArray::from_mut_slice(&mut block));
+        bf.encrypt_block((&mut block).into());
     }
     swap_words(&mut block);
     let mut msg = block.to_vec();
@@ -212,7 +206,7 @@ pub fn decode_with_key(bytes: &[u8], key: &V2Key) -> Result<RawDbV2, Error> {
     for chunk in plain.as_chunks_mut::<BLOCK>().0 {
         swap_words(chunk);
         let c: [u8; 8] = *chunk;
-        bf.decrypt_block(GenericArray::from_mut_slice(chunk));
+        bf.decrypt_block(chunk.into());
         for (b, p) in chunk.iter_mut().zip(prev) {
             *b ^= p;
         }
@@ -359,7 +353,7 @@ pub fn encode(db: &RawDbV2, key: &V2Key) -> Result<Vec<u8>, Error> {
         for (x, p) in b.iter_mut().zip(prev) {
             *x ^= p;
         }
-        bf.encrypt_block(GenericArray::from_mut_slice(&mut b));
+        bf.encrypt_block((&mut b).into());
         prev = b;
         swap_words(&mut b);
         out.extend_from_slice(&b);

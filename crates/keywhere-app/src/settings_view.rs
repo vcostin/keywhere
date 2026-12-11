@@ -86,7 +86,7 @@ fn language_index(choice: Option<Lang>) -> usize {
 impl SettingsView {
     pub fn new(can_change_password: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
-        window.focus(&focus);
+        window.focus(&focus, cx);
         let st = settings::get();
         let idle = cx
             .new(|cx| Select::new(cx, idle_labels(), idle_index(st.idle_lock_minutes)).width(200.));

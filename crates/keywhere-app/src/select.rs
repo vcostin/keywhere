@@ -152,7 +152,7 @@ impl Render for Select {
             .cursor_pointer()
             .hover(|d| d.border_color(c(0x4E7BE0)))
             .on_click(cx.listener(|this, _, window, cx| {
-                window.focus(&this.focus);
+                window.focus(&this.focus, cx);
                 let open = !this.open;
                 this.set_open(open, cx);
             }))

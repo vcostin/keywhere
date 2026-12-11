@@ -904,7 +904,7 @@ pub fn start_check(manual: bool, cx: &mut gpui::App) {
             Err(_) if !manual => Status::Idle,
             Err(e) => Status::Failed(e),
         });
-        let _ = cx.update(|cx| cx.refresh_windows());
+        cx.update(|cx| cx.refresh_windows());
     })
     .detach();
 }
@@ -939,14 +939,12 @@ pub fn start_install(cx: &mut gpui::App, on_ready: impl FnOnce(&mut gpui::App, P
         if !matches!(status(), Status::Downloading { .. }) {
             break;
         }
-        if cx.update(|cx| cx.refresh_windows()).is_err() {
-            break;
-        }
+        cx.update(|cx| cx.refresh_windows());
     })
     .detach();
     cx.spawn(async move |cx| {
         let r = task.await;
-        let _ = cx.update(|cx| match r {
+        cx.update(|cx| match r {
             Ok(_) => on_ready(cx, launch),
             Err(e) => {
                 set_status(Status::Failed(e));

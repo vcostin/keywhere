@@ -30,8 +30,8 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use gpui::{
-    div, prelude::*, px, size, App, Application, Bounds, Context, Entity, FocusHandle, Focusable,
-    Global, KeyBinding, Window, WindowBounds, WindowHandle, WindowOptions,
+    div, prelude::*, px, size, App, Bounds, Context, Entity, FocusHandle, Focusable, Global,
+    KeyBinding, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use keywhere_core::lock::VaultLock;
 use keywhere_core::Vault;
@@ -61,6 +61,13 @@ struct AppState {
     path: Option<PathBuf>,
     tray: sys::Tray,
     window: Option<WindowHandle<Shell>>,
+    /// While a main window is being opened (GPUI opens windows on the next
+    /// foreground tick): what to run with it once it exists. Show/Open
+    /// requests made meanwhile queue here instead of opening a second one.
+    opening: Option<Vec<AfterOpen>>,
+    /// A sleep lock is waiting for the opening window: acknowledge it (let
+    /// the system sleep) once that window is locked, or if it fails to open.
+    sleep_ack_pending: bool,
     /// Unlocked vault kept while the window is hidden to the tray. Dropped
     /// (zeroized) on lock, after the auto-lock time, on screen lock / sleep, on quit.
     hidden: Option<HiddenSession>,
@@ -75,6 +82,18 @@ struct HiddenSession {
 
 /// Type for handing an unlocked vault to a new window.
 type Preunlocked = Option<(Vault, Option<VaultLock>)>;
+
+/// Run with the main window once it is open.
+type AfterOpen = Box<dyn FnOnce(WindowHandle<Shell>, &mut App)>;
+
+/// What the main window opens with.
+enum OpenWith {
+    /// At startup: the given vault, unlocked or not, and entry to select.
+    Startup(Box<(Option<PathBuf>, Preunlocked, Option<String>)>),
+    /// Reopening from the tray: the hidden session if one is still there
+    /// when the window is built (a lock meanwhile drops it), else locked.
+    Reopen,
+}
 
 fn drop_hidden_session(cx: &mut App) {
     if cx.has_global::<AppState>() && cx.global_mut::<AppState>().hidden.take().is_some() {
@@ -315,7 +334,7 @@ impl Shell {
     fn focus_primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &self.screen {
             Screen::Vault(b) => b.update(cx, |b, cx| b.focus_search(window, cx)),
-            Screen::Unlock(u) => window.focus(&u.focus_handle(cx)),
+            Screen::Unlock(u) => window.focus(&u.focus_handle(cx), cx),
         }
     }
 
@@ -324,7 +343,8 @@ impl Shell {
     /// "Hide, keep unlocked" chosen, an unlocked session is kept in the
     /// background (auto-locks after the auto-lock time, on screen lock / sleep, tray
     /// → Lock, quit); tray → Open brings it back unlocked. Without a tray:
-    /// quit. (Relies on the vendored gpui keep-alive patch.)
+    /// quit. (The app runs with `QuitMode::Explicit`, so closing the last
+    /// window doesn't end it.)
     pub(crate) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tray = cx.has_global::<AppState>() && cx.global::<AppState>().tray.available();
         if !tray {
@@ -402,7 +422,7 @@ impl Shell {
                 };
                 if !same(&b.read(cx).path) {
                     self.pending_open = Some(path);
-                    window.focus(&self.open_focus);
+                    window.focus(&self.open_focus, cx);
                     cx.notify();
                 }
             }
@@ -422,7 +442,7 @@ impl Shell {
     fn cancel_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pending_open = None;
         if let Screen::Vault(b) = &self.screen {
-            window.focus(&b.focus_handle(cx));
+            window.focus(&b.focus_handle(cx), cx);
         }
         cx.notify();
     }
@@ -609,7 +629,7 @@ impl Shell {
         self.screen = Screen::Unlock(unlock);
         set_tray(sys::TrayState::Locked, cx);
         cx.notify();
-        window.text_system().clear_line_layout_cache();
+        forget_text_layouts(window);
         secret_text::sweep();
         Self::flush_frames(window, cx);
     }
@@ -631,7 +651,7 @@ impl Shell {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(60))
                 .await;
-            let _ = cx.update(|window, _| window.text_system().clear_line_layout_cache());
+            let _ = cx.update(|window, _| forget_text_layouts(window));
             secret_text::sweep();
         })
         .detach();
@@ -802,7 +822,15 @@ pub fn run_preunlocked(path: PathBuf, vault: Vault, select: Option<String>) {
 
 fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<String>) {
     harden_process();
-    let app = Application::new().with_assets(assets::Assets);
+    // No accessibility tree (AccessKit): GPUI 0.3 would publish every text
+    // element, revealed passwords included, to any assistive-technology
+    // client (on Linux, anything on the session's AT-SPI bus). Keywhere had
+    // none before GPUI 0.3; enabling it needs secrets kept out of the tree.
+    let app = gpui::Application::new_inaccessible(gpui_platform::current_platform(false))
+        .with_assets(assets::Assets)
+        // Closing the window hides Keywhere to the tray; it quits only
+        // through cx.quit() (tray menu, Quit action).
+        .with_quit_mode(gpui::QuitMode::Explicit);
     // macOS: clicking the Dock icon with no window open brings it back,
     // like the tray's "Open Keywhere".
     app.on_reopen(|cx| handle_sys_event(sys::SysEvent::Show(None), cx));
@@ -820,30 +848,45 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
     }
     app.run(move |cx: &mut App| {
         assets::load_fonts(cx);
-        app_icon::install();
         i18n::apply_setting(settings::get().language);
         use browser::*;
         cx.bind_keys([
-            KeyBinding::new("secondary-l", Lock, None),
-            KeyBinding::new("secondary-f", FocusSearch, Some("Browser")),
-            KeyBinding::new("secondary-k", FocusSearch, Some("Browser")),
-            KeyBinding::new("down", SelectNext, Some("Browser")),
-            KeyBinding::new("up", SelectPrev, Some("Browser")),
-            KeyBinding::new("secondary-c", CopyPassword, Some("Browser && !TextField")),
-            KeyBinding::new("secondary-b", CopyUsername, Some("Browser && !TextField")),
-            KeyBinding::new("secondary-u", OpenUrl, Some("Browser")),
-            KeyBinding::new("secondary-r", ToggleReveal, Some("Browser")),
-            KeyBinding::new("secondary-n", NewEntry, Some("Browser")),
-            KeyBinding::new("secondary-e", EditEntry, Some("Browser")),
-            KeyBinding::new("secondary-d", DuplicateEntry, Some("Browser")),
-            KeyBinding::new("secondary-shift-p", ChangeMasterPassword, Some("Browser")),
-            KeyBinding::new(
+            bind("secondary-l", Lock, None, cx),
+            bind("secondary-f", FocusSearch, Some("Browser"), cx),
+            bind("secondary-k", FocusSearch, Some("Browser"), cx),
+            bind("down", SelectNext, Some("Browser"), cx),
+            bind("up", SelectPrev, Some("Browser"), cx),
+            bind(
+                "secondary-c",
+                CopyPassword,
+                Some("Browser && !TextField"),
+                cx,
+            ),
+            bind(
+                "secondary-b",
+                CopyUsername,
+                Some("Browser && !TextField"),
+                cx,
+            ),
+            bind("secondary-u", OpenUrl, Some("Browser"), cx),
+            bind("secondary-r", ToggleReveal, Some("Browser"), cx),
+            bind("secondary-n", NewEntry, Some("Browser"), cx),
+            bind("secondary-e", EditEntry, Some("Browser"), cx),
+            bind("secondary-d", DuplicateEntry, Some("Browser"), cx),
+            bind(
+                "secondary-shift-p",
+                ChangeMasterPassword,
+                Some("Browser"),
+                cx,
+            ),
+            bind(
                 "delete",
                 DeleteEntry,
                 Some("Browser && !TextField && !Editor"),
+                cx,
             ),
-            KeyBinding::new("secondary-q", Quit, None),
-            KeyBinding::new("secondary-,", OpenSettings, None),
+            bind("secondary-q", Quit, None, cx),
+            bind("secondary-,", OpenSettings, None, cx),
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());
 
@@ -860,6 +903,8 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
             path: path.clone(),
             tray,
             window: None,
+            opening: None,
+            sleep_ack_pending: false,
             hidden: None,
         });
         cx.on_app_quit(|cx| {
@@ -875,7 +920,11 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
             && preunlocked.is_none()
             && !cfg!(feature = "devtools")
             && settings::get().check_updates == Some(true);
-        open_main_window(path, preunlocked, select, cx);
+        open_main_window(
+            OpenWith::Startup(Box::new((path, preunlocked, select))),
+            cx,
+            Box::new(|_, _| {}),
+        );
         if auto_update_check {
             update::start_check(false, cx);
         }
@@ -889,7 +938,7 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
             cx.spawn(async move |cx| {
                 if task.await == sys::integrate::Outcome::Created {
                     MENU_NOTICE.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let _ = cx.update(|cx| cx.refresh_windows());
+                    cx.update(|cx| cx.refresh_windows());
                 }
             })
             .detach();
@@ -898,7 +947,7 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
         // A hidden (unlocked) session still auto-locks after IDLE_LOCK.
         cx.spawn(async move |cx| loop {
             cx.background_executor().timer(Duration::from_secs(5)).await;
-            let expired = cx.update(|cx| {
+            cx.update(|cx| {
                 let expired = cx
                     .global::<AppState>()
                     .hidden
@@ -908,17 +957,12 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
                     drop_hidden_session(cx);
                 }
             });
-            if expired.is_err() {
-                break;
-            }
         })
         .detach();
 
         cx.spawn(async move |cx| {
             while let Some(ev) = rx.next().await {
-                if cx.update(|cx| handle_sys_event(ev, cx)).is_err() {
-                    break;
-                }
+                cx.update(|cx| handle_sys_event(ev, cx));
             }
         })
         .detach();
@@ -926,36 +970,79 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
     });
 }
 
-fn open_main_window(
-    path: Option<PathBuf>,
-    preunlocked: Preunlocked,
-    select: Option<String>,
-    cx: &mut App,
-) {
+fn open_main_window(with: OpenWith, cx: &mut App, then: AfterOpen) {
+    cx.global_mut::<AppState>().opening = Some(vec![then]);
     let bounds = Bounds::centered(None, size(px(1120.), px(720.)), cx);
-    let handle = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                app_id: Some("keywhere".into()),
-                // Our own title bar (see chrome.rs). macOS keeps native traffic lights.
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("Keywhere".into()),
-                    appears_transparent: true,
-                    traffic_light_position: Some(gpui::point(px(14.), px(14.))),
-                }),
-                window_decorations: Some(gpui::WindowDecorations::Client),
-                // The resize/shadow margin around the rounded frame must be
-                // see-through, not painted opaque by the compositor.
-                window_background: gpui::WindowBackgroundAppearance::Transparent,
-                window_min_size: Some(size(px(820.), px(520.))),
-                ..Default::default()
-            },
-            |window, cx| cx.new(|cx| Shell::new(path, preunlocked, select, window, cx)),
-        )
-        .expect("open window");
-    cx.global_mut::<AppState>().window = Some(handle);
-    cx.activate(true);
+    let handle = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            app_id: Some("keywhere".into()),
+            icon: app_icon::window_icon(),
+            // Our own title bar (see chrome.rs). macOS keeps native traffic lights.
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some("Keywhere".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(gpui::point(px(14.), px(14.))),
+            }),
+            window_decorations: Some(gpui::WindowDecorations::Client),
+            // The resize/shadow margin around the rounded frame must be
+            // see-through, not painted opaque by the compositor.
+            window_background: gpui::WindowBackgroundAppearance::Transparent,
+            window_min_size: Some(size(px(820.), px(520.))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            let (path, preunlocked, select) = match with {
+                OpenWith::Startup(startup) => *startup,
+                // Taken only now, so a lock that arrived while the window
+                // was opening has already dropped it.
+                OpenWith::Reopen => match cx.global_mut::<AppState>().hidden.take() {
+                    Some(h) => (Some(h.path), Some((h.vault, h.lock)), None),
+                    None => {
+                        let path = cx
+                            .global::<AppState>()
+                            .path
+                            .clone()
+                            .or_else(config::last_vault);
+                        (path, None, None)
+                    }
+                },
+            };
+            cx.new(|cx| Shell::new(path, preunlocked, select, window, cx))
+        },
+    );
+    cx.spawn(async move |cx| {
+        let opened = handle.await;
+        cx.update(|cx| {
+            let waiting = cx
+                .global_mut::<AppState>()
+                .opening
+                .take()
+                .unwrap_or_default();
+            match opened {
+                Ok(handle) => {
+                    cx.global_mut::<AppState>().window = Some(handle);
+                    cx.activate(true);
+                    for then in waiting {
+                        then(handle, cx);
+                    }
+                }
+                // Quitting (GPUI refuses new windows then), or the platform
+                // failed. Without a tray there is nothing left to show.
+                Err(e) => {
+                    eprintln!("Keywhere: could not open the window: {e:#}");
+                    if std::mem::take(&mut cx.global_mut::<AppState>().sleep_ack_pending) {
+                        secret_text::sweep();
+                        sys::ack_lock();
+                    }
+                    if !cx.global::<AppState>().tray.available() {
+                        cx.quit();
+                    }
+                }
+            }
+        });
+    })
+    .detach();
 }
 
 /// A local `file://` URL as a path; anything else is ignored.
@@ -968,85 +1055,149 @@ fn file_url_path(u: &str) -> Option<PathBuf> {
     url.to_file_path().ok()
 }
 
+/// A key binding. `secondary-` is Cmd on macOS and Ctrl elsewhere; GPUI 0.3
+/// resolves it only when loading bindings against the running platform.
+fn bind(keys: &str, action: impl gpui::Action, context: Option<&str>, cx: &App) -> KeyBinding {
+    let context = context.map(|c| {
+        gpui::KeyBindingContextPredicate::parse(c)
+            .expect("key context")
+            .into()
+    });
+    KeyBinding::load(keys, Box::new(action), context, false, None, cx).expect("key binding")
+}
+
+/// Drop every cached line layout now, so text that is no longer shown (a
+/// revealed password, a note) is freed and zeroed instead of waiting for two
+/// more drawn frames. GPUI 0.3 has no direct call for this: registering an
+/// empty font list bumps the font generation, which resets the line-layout
+/// caches at their next use, and laying out an empty line is that use.
+fn forget_text_layouts(window: &Window) {
+    let text = window.text_system();
+    let _ = text.add_fonts(Vec::new());
+    text.layout_line("", px(1.), &[], None);
+    // Drawing also left short-lived copies of the text on the stack.
+    secret_text::scrub_stack();
+}
+
+/// Raise the main window, or reopen it when it was hidden to the tray, then
+/// run `then` with it. A request while a window is still opening waits for
+/// that window.
+fn show_window(
+    token: Option<String>,
+    cx: &mut App,
+    then: impl FnOnce(WindowHandle<Shell>, &mut App) + 'static,
+) {
+    let window = cx.global::<AppState>().window;
+    // macOS: raising the window alone leaves the app in the
+    // background when another app is active.
+    #[cfg(target_os = "macos")]
+    if window.is_some() {
+        cx.activate(true);
+    }
+    let shown = window.filter(|w| {
+        w.update(cx, |shell, window, cx| {
+            // Wayland: use the tray/launcher token so the compositor
+            // really raises us (GPUI's own request gets rejected).
+            #[cfg(target_os = "linux")]
+            let raised = token
+                .as_deref()
+                .is_some_and(|t| sys::wayland::activate_with_token(window, t));
+            #[cfg(not(target_os = "linux"))]
+            let raised = {
+                let _ = &token;
+                false
+            };
+            if !raised {
+                window.activate_window();
+            }
+            shell.focus_primary(window, cx);
+        })
+        .is_ok()
+    });
+    if let Some(w) = shown {
+        then(w, cx);
+    } else {
+        // Raise the new window with the token once it is mapped.
+        let then: AfterOpen = Box::new(move |w: WindowHandle<Shell>, cx: &mut App| {
+            #[cfg(target_os = "linux")]
+            if let Some(t) = token {
+                cx.spawn(async move |cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(150))
+                        .await;
+                    let _ = w.update(cx, |_, window, _| {
+                        if !sys::wayland::activate_with_token(window, &t) {
+                            window.activate_window();
+                        }
+                    });
+                })
+                .detach();
+            }
+            then(w, cx);
+        });
+        if let Some(waiting) = cx.global_mut::<AppState>().opening.as_mut() {
+            waiting.push(then);
+        } else {
+            // Window was hidden to the tray: reopen it, still unlocked if
+            // the background session hasn't timed out, else locked.
+            open_main_window(OpenWith::Reopen, cx, then);
+        }
+    }
+}
+
+/// A window being opened may already hold the hidden session (GPUI builds it
+/// before our completion runs), so lock it as soon as it is there, before
+/// anything else queued for it runs. With `sleep`, the sleep lock is
+/// acknowledged after that. Returns whether a window was opening.
+fn lock_opening_window(sleep: bool, cx: &mut App) -> bool {
+    let state = cx.global_mut::<AppState>();
+    let Some(waiting) = state.opening.as_mut() else {
+        return false;
+    };
+    waiting.insert(
+        0,
+        Box::new(move |w, cx| {
+            let _ = w.update(cx, |shell, window, cx| {
+                shell.lock(window, cx);
+                window.refresh();
+            });
+            if sleep && std::mem::take(&mut cx.global_mut::<AppState>().sleep_ack_pending) {
+                secret_text::sweep();
+                sys::ack_lock();
+            }
+        }),
+    );
+    if sleep {
+        state.sleep_ack_pending = true;
+    }
+    true
+}
+
 fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
     let window = cx.global::<AppState>().window;
     match ev {
         sys::SysEvent::Open(path, token) => {
             // Only regular files; anything else just shows the window.
             let file = std::fs::metadata(&path).is_ok_and(|m| m.is_file());
-            handle_sys_event(sys::SysEvent::Show(token), cx);
-            if file {
-                if let Some(w) = cx.global::<AppState>().window {
+            let open = move |w: WindowHandle<Shell>, cx: &mut App| {
+                if file {
                     let _ = w.update(cx, |shell, window, cx| shell.request_open(path, window, cx));
                 }
-            }
+            };
+            show_window(token, cx, open);
         }
-        sys::SysEvent::Show(token) => {
-            // macOS: raising the window alone leaves the app in the
-            // background when another app is active.
-            #[cfg(target_os = "macos")]
-            if window.is_some() {
-                cx.activate(true);
-            }
-            let shown = window.is_some_and(|w| {
-                w.update(cx, |shell, window, cx| {
-                    // Wayland: use the tray/launcher token so the compositor
-                    // really raises us (GPUI's own request gets rejected).
-                    #[cfg(target_os = "linux")]
-                    let raised = token
-                        .as_deref()
-                        .is_some_and(|t| sys::wayland::activate_with_token(window, t));
-                    #[cfg(not(target_os = "linux"))]
-                    let raised = {
-                        let _ = &token;
-                        false
-                    };
-                    if !raised {
-                        window.activate_window();
-                    }
-                    shell.focus_primary(window, cx);
-                })
-                .is_ok()
-            });
-            if !shown {
-                // Window was hidden to the tray: reopen it, still unlocked if
-                // the background session hasn't timed out, else locked.
-                match cx.global_mut::<AppState>().hidden.take() {
-                    Some(h) => open_main_window(Some(h.path), Some((h.vault, h.lock)), None, cx),
-                    None => {
-                        let path = cx
-                            .global::<AppState>()
-                            .path
-                            .clone()
-                            .or_else(config::last_vault);
-                        open_main_window(path, None, None, cx);
-                    }
-                }
-                // Raise the new window with the token once it is mapped.
-                #[cfg(target_os = "linux")]
-                if let (Some(t), Some(w)) = (token, cx.global::<AppState>().window) {
-                    cx.spawn(async move |cx| {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(150))
-                            .await;
-                        let _ = w.update(cx, |_, window, _| {
-                            if !sys::wayland::activate_with_token(window, &t) {
-                                window.activate_window();
-                            }
-                        });
-                    })
-                    .detach();
-                }
-            }
-        }
+        sys::SysEvent::Show(token) => show_window(token, cx, |_, _| {}),
         sys::SysEvent::Lock => {
             drop_hidden_session(cx);
+            lock_opening_window(false, cx);
             if let Some(w) = window {
                 let _ = w.update(cx, |shell, window, cx| shell.lock(window, cx));
             }
         }
         sys::SysEvent::LockForSleep => {
             drop_hidden_session(cx);
+            // A window still opening acknowledges once it is locked.
+            let deferred = lock_opening_window(true, cx);
             if let Some(w) = window {
                 let _ = w.update(cx, |shell, window, cx| {
                     shell.lock(window, cx);
@@ -1055,8 +1206,10 @@ fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
                     window.refresh();
                 });
             }
-            secret_text::sweep();
-            sys::ack_lock();
+            if !deferred {
+                secret_text::sweep();
+                sys::ack_lock();
+            }
         }
         sys::SysEvent::Hide => {
             if let Some(w) = window {
@@ -1086,11 +1239,9 @@ pub(crate) fn install_update(cx: &mut App) {
             cx.background_executor()
                 .timer(Duration::from_millis(500))
                 .await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 if let Some(handle) = cx.global::<AppState>().window {
-                    let _ = handle.update(cx, |_, window, _| {
-                        window.text_system().clear_line_layout_cache()
-                    });
+                    let _ = handle.update(cx, |_, window, _| forget_text_layouts(window));
                 }
                 secret_text::sweep();
                 match update::relaunch(&target) {
@@ -1120,5 +1271,29 @@ mod tests {
         assert_eq!(file_url_path("https://example.com/v.psafe3"), None);
         assert_eq!(file_url_path("file://otherhost/v.psafe3"), None);
         assert_eq!(file_url_path("not a url"), None);
+    }
+}
+
+#[cfg(test)]
+mod text_cache_tests {
+    use super::forget_text_layouts;
+    use gpui::{px, TestAppContext};
+    use std::sync::Arc;
+
+    /// `forget_text_layouts` relies on an empty `add_fonts` resetting GPUI's
+    /// line-layout cache. If GPUI stops doing that, this fails.
+    #[gpui::test]
+    fn forget_text_layouts_drops_cached_lines(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, _| {
+            let text = "hunter2";
+            let run = window.text_style().to_run(text.len());
+            let layout = window
+                .text_system()
+                .layout_line(text, px(14.), &[run], None);
+            assert!(Arc::strong_count(&layout) > 1, "GPUI caches the layout");
+            forget_text_layouts(window);
+            assert_eq!(Arc::strong_count(&layout), 1, "cache still holds it");
+        });
     }
 }

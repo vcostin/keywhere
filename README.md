@@ -222,4 +222,4 @@ The UI bundles [Inter](https://rsms.me/inter/) (SIL Open Font License 1.1, `asse
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `third_party/xattr` (MIT/Apache‑2.0) and `third_party/gpui` (Apache‑2.0, from Zed) are vendored copies with small, marked patches ("Keywhere patch").
+MIT, see [LICENSE](LICENSE).
