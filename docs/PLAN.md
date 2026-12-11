@@ -64,8 +64,9 @@ crates/
   through a `SecretText` element, which keeps the string boxed outside the arena. List‑row
   usernames are drawn through `SecretText` too, but come from the entry list's ordinary
   `SharedString`s, so the sweep doesn't cover them. Strings of up to 23 bytes are copied inline
-  into the `SharedString` itself; that copy sits in the `SecretText` box, which is freed but not
-  zeroized. On lock, `forget_text_layouts` also resets GPUI's text‑layout caches and wipes the
+  into the `SharedString` itself, so that copy sits in the `SecretText` box. Whatever the sweep
+  doesn't reach is wiped when it is freed: the process‑wide allocator (`alloc.rs`) zeroes every
+  heap block on free. On lock, `forget_text_layouts` also resets GPUI's text‑layout caches and wipes the
   stack (`scrub_stack`). The master‑password field and password
   reveal use a custom masked input backed by `Zeroizing<Vec<u8>>`, with no undo stack. Revealed
   text is zeroized when the reveal times out or the vault locks. Key stretching runs off the UI thread.
