@@ -14,15 +14,22 @@ updates:
     groups:
       # gpui and gpui_platform are pinned to the same release (=x.y.z) and
       # move together. Pre-1.0 releases can break the API, so a gpui PR may
-      # need code changes before CI passes. resvg and image stay at gpui's
-      # versions (deny.toml allows one resvg; WindowOptions::icon takes
-      # gpui's image::RgbaImage), so they move with it.
+      # need code changes before CI passes.
       gpui:
         patterns: ["gpui", "gpui_platform", "resvg", "image"]
       cargo:
         patterns: ["*"]
         exclude-patterns: ["gpui", "gpui_platform", "resvg", "image"]
         update-types: [minor, patch]
+    # resvg and image stay at the versions gpui depends on (deny.toml allows
+    # one resvg; WindowOptions::icon takes gpui's image::RgbaImage). A newer
+    # 0.x minor on its own can never pass CI, so Dependabot doesn't propose
+    # one; they move by hand in the PR that bumps gpui.
+    ignore:
+      - dependency-name: "resvg"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "image"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   # Fuzz targets (own workspace and lockfile, see fuzz/README.md).
   - package-ecosystem: cargo
