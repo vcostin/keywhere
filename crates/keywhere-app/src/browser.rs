@@ -2322,14 +2322,14 @@ impl Browser {
             2 => WARN,
             _ => OK,
         };
-        let pw_shown: SharedString = if self.revealed {
+        let pw_shown = if self.revealed {
             // Hidden again after REVEAL_FOR or on lock; the Arc is wiped by
             // secret_text::sweep once GPUI drops it.
             crate::secret_text::display(pw)
         } else if pw.is_empty() {
-            "—".into()
+            crate::secret_text::SecretText::new("—")
         } else {
-            "••••••••••••".into()
+            crate::secret_text::SecretText::new("••••••••••••")
         };
 
         let mut fields = div()

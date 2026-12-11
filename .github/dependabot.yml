@@ -14,12 +14,14 @@ updates:
     groups:
       # gpui and gpui_platform are pinned to the same release (=x.y.z) and
       # move together. Pre-1.0 releases can break the API, so a gpui PR may
-      # need code changes before CI passes.
+      # need code changes before CI passes. resvg and image stay at gpui's
+      # versions (deny.toml allows one resvg; WindowOptions::icon takes
+      # gpui's image::RgbaImage), so they move with it.
       gpui:
-        patterns: ["gpui", "gpui_platform"]
+        patterns: ["gpui", "gpui_platform", "resvg", "image"]
       cargo:
         patterns: ["*"]
-        exclude-patterns: ["gpui", "gpui_platform"]
+        exclude-patterns: ["gpui", "gpui_platform", "resvg", "image"]
         update-types: [minor, patch]
 
   # Fuzz targets (own workspace and lockfile, see fuzz/README.md).

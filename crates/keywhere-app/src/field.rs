@@ -694,7 +694,7 @@ impl TextField {
         if self.masked() {
             "•".repeat(s.chars().count()).into()
         } else if self.secret || self.sensitive {
-            crate::secret_text::display(s)
+            crate::secret_text::shared(s)
         } else {
             SharedString::from(s.to_string())
         }
@@ -744,7 +744,7 @@ impl TextField {
             row = row.child(
                 div()
                     .when(selected(a), |d| d.bg(ca(FOCUS, 0x4d)))
-                    .child(self.shown(&line[a..b])),
+                    .child(crate::secret_text::SecretText::new(self.shown(&line[a..b]))),
             );
         }
         if caret_at == Some(line.len()) {
@@ -759,7 +759,9 @@ impl Render for TextField {
         let focused = self.focus.is_focused(window);
         let empty = self.buf.is_empty();
         let font = px(if self.large { 14. } else { 12.5 });
-        self.rows.borrow_mut().clear();
+        // A new Vec, not clear(): the old buffer is freed and so zeroed by
+        // the allocator, rather than keeping last frame's inline strings.
+        drop(std::mem::take(&mut *self.rows.borrow_mut()));
 
         let body = if empty {
             // The caret is an overlay so the placeholder doesn't shift when
@@ -789,7 +791,8 @@ impl Render for TextField {
                         .is_some_and(|r| r.start <= offset && offset < r.end);
                 // Record where the line is drawn, for mouse hit-testing.
                 let rows = self.rows.clone();
-                let shown = self.shown(line);
+                // Boxed: the canvas closure lives in GPUI's element arena.
+                let shown = Box::new(self.shown(line));
                 let (start, stop) = (offset, end);
                 let probe = canvas(
                     move |bounds, window, _| {
@@ -806,12 +809,12 @@ impl Render for TextField {
                         let shaped =
                             window
                                 .text_system()
-                                .shape_line(shown.clone(), size, &[run], None);
+                                .shape_line((*shown).clone(), size, &[run], None);
                         rows.borrow_mut().push(Row {
                             bounds,
                             start,
                             end: stop,
-                            shown,
+                            shown: *shown,
                             shaped,
                         });
                     },

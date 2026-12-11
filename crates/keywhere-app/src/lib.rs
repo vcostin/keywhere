@@ -61,9 +61,10 @@ struct AppState {
     path: Option<PathBuf>,
     tray: sys::Tray,
     window: Option<WindowHandle<Shell>>,
-    /// A main window is being opened (GPUI opens windows on the next
-    /// foreground tick); further Show/Open requests wait for it.
-    opening: bool,
+    /// While a main window is being opened (GPUI opens windows on the next
+    /// foreground tick): what to run with it once it exists. Show/Open
+    /// requests made meanwhile queue here instead of opening a second one.
+    opening: Option<Vec<AfterOpen>>,
     /// Unlocked vault kept while the window is hidden to the tray. Dropped
     /// (zeroized) on lock, after the auto-lock time, on screen lock / sleep, on quit.
     hidden: Option<HiddenSession>,
@@ -78,6 +79,18 @@ struct HiddenSession {
 
 /// Type for handing an unlocked vault to a new window.
 type Preunlocked = Option<(Vault, Option<VaultLock>)>;
+
+/// Run with the main window once it is open.
+type AfterOpen = Box<dyn FnOnce(WindowHandle<Shell>, &mut App)>;
+
+/// What the main window opens with.
+enum OpenWith {
+    /// At startup: the given vault, unlocked or not, and entry to select.
+    Startup(Box<(Option<PathBuf>, Preunlocked, Option<String>)>),
+    /// Reopening from the tray: the hidden session if one is still there
+    /// when the window is built (a lock meanwhile drops it), else locked.
+    Reopen,
+}
 
 fn drop_hidden_session(cx: &mut App) {
     if cx.has_global::<AppState>() && cx.global_mut::<AppState>().hidden.take().is_some() {
@@ -887,7 +900,7 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
             path: path.clone(),
             tray,
             window: None,
-            opening: false,
+            opening: None,
             hidden: None,
         });
         cx.on_app_quit(|cx| {
@@ -903,7 +916,11 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
             && preunlocked.is_none()
             && !cfg!(feature = "devtools")
             && settings::get().check_updates == Some(true);
-        open_main_window(path, preunlocked, select, cx, |_, _| {});
+        open_main_window(
+            OpenWith::Startup(Box::new((path, preunlocked, select))),
+            cx,
+            Box::new(|_, _| {}),
+        );
         if auto_update_check {
             update::start_check(false, cx);
         }
@@ -949,14 +966,8 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
     });
 }
 
-fn open_main_window(
-    path: Option<PathBuf>,
-    preunlocked: Preunlocked,
-    select: Option<String>,
-    cx: &mut App,
-    then: impl FnOnce(WindowHandle<Shell>, &mut App) + 'static,
-) {
-    cx.global_mut::<AppState>().opening = true;
+fn open_main_window(with: OpenWith, cx: &mut App, then: AfterOpen) {
+    cx.global_mut::<AppState>().opening = Some(vec![then]);
     let bounds = Bounds::centered(None, size(px(1120.), px(720.)), cx);
     let handle = cx.open_window(
         WindowOptions {
@@ -976,16 +987,51 @@ fn open_main_window(
             window_min_size: Some(size(px(820.), px(520.))),
             ..Default::default()
         },
-        |window, cx| cx.new(|cx| Shell::new(path, preunlocked, select, window, cx)),
+        move |window, cx| {
+            let (path, preunlocked, select) = match with {
+                OpenWith::Startup(startup) => *startup,
+                // Taken only now, so a lock that arrived while the window
+                // was opening has already dropped it.
+                OpenWith::Reopen => match cx.global_mut::<AppState>().hidden.take() {
+                    Some(h) => (Some(h.path), Some((h.vault, h.lock)), None),
+                    None => {
+                        let path = cx
+                            .global::<AppState>()
+                            .path
+                            .clone()
+                            .or_else(config::last_vault);
+                        (path, None, None)
+                    }
+                },
+            };
+            cx.new(|cx| Shell::new(path, preunlocked, select, window, cx))
+        },
     );
     cx.spawn(async move |cx| {
-        let handle = handle.await.expect("open window");
+        let opened = handle.await;
         cx.update(|cx| {
-            let state = cx.global_mut::<AppState>();
-            state.opening = false;
-            state.window = Some(handle);
-            cx.activate(true);
-            then(handle, cx);
+            let waiting = cx
+                .global_mut::<AppState>()
+                .opening
+                .take()
+                .unwrap_or_default();
+            match opened {
+                Ok(handle) => {
+                    cx.global_mut::<AppState>().window = Some(handle);
+                    cx.activate(true);
+                    for then in waiting {
+                        then(handle, cx);
+                    }
+                }
+                // Quitting (GPUI refuses new windows then), or the platform
+                // failed. Without a tray there is nothing left to show.
+                Err(e) => {
+                    eprintln!("Keywhere: could not open the window: {e:#}");
+                    if !cx.global::<AppState>().tray.available() {
+                        cx.quit();
+                    }
+                }
+            }
         });
     })
     .detach();
@@ -1021,11 +1067,13 @@ fn forget_text_layouts(window: &Window) {
     let text = window.text_system();
     let _ = text.add_fonts(Vec::new());
     text.layout_line("", px(1.), &[], None);
+    // Drawing also left short-lived copies of the text on the stack.
+    secret_text::scrub_stack();
 }
 
 /// Raise the main window, or reopen it when it was hidden to the tray, then
-/// run `then` with it. A request while a window is still opening is dropped:
-/// that window comes up and takes focus anyway.
+/// run `then` with it. A request while a window is still opening waits for
+/// that window.
 fn show_window(
     token: Option<String>,
     cx: &mut App,
@@ -1060,9 +1108,9 @@ fn show_window(
     });
     if let Some(w) = shown {
         then(w, cx);
-    } else if !cx.global::<AppState>().opening {
+    } else {
         // Raise the new window with the token once it is mapped.
-        let then = move |w: WindowHandle<Shell>, cx: &mut App| {
+        let then: AfterOpen = Box::new(move |w: WindowHandle<Shell>, cx: &mut App| {
             #[cfg(target_os = "linux")]
             if let Some(t) = token {
                 cx.spawn(async move |cx| {
@@ -1078,19 +1126,13 @@ fn show_window(
                 .detach();
             }
             then(w, cx);
-        };
-        // Window was hidden to the tray: reopen it, still unlocked if
-        // the background session hasn't timed out, else locked.
-        match cx.global_mut::<AppState>().hidden.take() {
-            Some(h) => open_main_window(Some(h.path), Some((h.vault, h.lock)), None, cx, then),
-            None => {
-                let path = cx
-                    .global::<AppState>()
-                    .path
-                    .clone()
-                    .or_else(config::last_vault);
-                open_main_window(path, None, None, cx, then);
-            }
+        });
+        if let Some(waiting) = cx.global_mut::<AppState>().opening.as_mut() {
+            waiting.push(then);
+        } else {
+            // Window was hidden to the tray: reopen it, still unlocked if
+            // the background session hasn't timed out, else locked.
+            open_main_window(OpenWith::Reopen, cx, then);
         }
     }
 }
@@ -1188,5 +1230,29 @@ mod tests {
         assert_eq!(file_url_path("https://example.com/v.psafe3"), None);
         assert_eq!(file_url_path("file://otherhost/v.psafe3"), None);
         assert_eq!(file_url_path("not a url"), None);
+    }
+}
+
+#[cfg(test)]
+mod text_cache_tests {
+    use super::forget_text_layouts;
+    use gpui::{px, TestAppContext};
+    use std::sync::Arc;
+
+    /// `forget_text_layouts` relies on an empty `add_fonts` resetting GPUI's
+    /// line-layout cache. If GPUI stops doing that, this fails.
+    #[gpui::test]
+    fn forget_text_layouts_drops_cached_lines(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, _| {
+            let text = "hunter2";
+            let run = window.text_style().to_run(text.len());
+            let layout = window
+                .text_system()
+                .layout_line(text, px(14.), &[run], None);
+            assert!(Arc::strong_count(&layout) > 1, "GPUI caches the layout");
+            forget_text_layouts(window);
+            assert_eq!(Arc::strong_count(&layout), 1, "cache still holds it");
+        });
     }
 }
