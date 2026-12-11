@@ -36,13 +36,13 @@ general password manager. Positioning and priorities: [STRATEGY.md](STRATEGY.md)
 crates/
   keywhere-core/   # no UI deps. psafe3 codec, typed Record model, safe save, generator,
                    #   password health, legacy v1/v2 import. 100 % unit/fuzz tested.
-  keywhere-app/    # GPUI binary: windows, views, actions, keymap, theme
-  keywhere-sys/    # OS glue behind traits: tray, clipboard, idle/lock events,
-                   #   global hotkey, file watching
+  keywhere-app/    # GPUI binary: windows, views, actions, keymap, theme, and the OS glue
+                   #   in src/sys/ (tray, clipboard, idle/lock events, single instance)
 ```
 
-* **UI:** `gpui` (crates.io 0.2.x) plus `gpui-component` for inputs, lists, tree, dialogs.
-  Pin exact versions. GPUI has no tray or clipboard‑policy APIs, so those live in `keywhere-sys`.
+* **UI:** `gpui` and `gpui_platform` 0.3.0 from crates.io, pinned exactly, with no patched copy.
+  The widgets (inputs, lists, dialogs) are Keywhere's own. GPUI has no tray or clipboard‑policy
+  APIs, so those live in `keywhere-app/src/sys/`.
 * **Tray:** prefer a single crate, `tray-icon`. On Linux, evaluate its StatusNotifierItem/`ksni`
   backend against using `ksni` directly; we want no GTK main loop. Tray events reach GPUI over a
   channel into its executor. The real risk is who owns the event loop on macOS and Windows, so
@@ -56,10 +56,14 @@ crates/
 * **Global hotkey:** `global-hotkey` on Windows/macOS/X11. **Wayland is first‑class**, not a
   footnote: use the xdg‑desktop‑portal GlobalShortcuts portal (KDE and recent GNOME). Where the
   portal is missing, say so in settings and fall back to the tray click.
-* **Secrets in the UI:** GPUI draws text only from `SharedString` (an `Arc<str>` that isn't
-  zeroized on drop). Secret display text (revealed passwords, notes, the master password while
-  revealed) goes through `secret_text::display`, which keeps a reference to every such `Arc` and
-  zeroizes it in place once GPUI has released it (a sweep every 1 s and on lock). The master‑password field and password
+* **Secrets in the UI:** GPUI draws text from `SharedString`, which isn't zeroized on drop. In
+  GPUI 0.3 it is a `SmolStr` that keeps strings of up to 23 bytes inline, and elements live in a
+  reused arena that is never wiped. Secret display text (revealed passwords, notes, list
+  usernames, the master password while revealed) therefore goes through `secret_text`: a
+  `SecretText` element keeps the string boxed outside the arena, and every heap copy is
+  registered and zeroized in place once GPUI has released it (a sweep every 1 s and on lock). On
+  lock, `forget_text_layouts` also resets GPUI's text‑layout caches and wipes the stack
+  (`scrub_stack`). The master‑password field and password
   reveal use a custom masked input backed by `Zeroizing<Vec<u8>>`, with no undo stack. Revealed
   text is zeroized when the reveal times out or the vault locks. Key stretching runs off the UI thread.
 * **Crypto:** RustCrypto only (`twofish`, `cbc`, `sha2`, `hmac`, `subtle`, `zeroize`, `getrandom`).
