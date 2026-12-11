@@ -57,13 +57,16 @@ crates/
   footnote: use the xdg‑desktop‑portal GlobalShortcuts portal (KDE and recent GNOME). Where the
   portal is missing, say so in settings and fall back to the tray click.
 * **Secrets in the UI:** GPUI draws text from `SharedString`, which isn't zeroized on drop. In
-  GPUI 0.3 it is a `SmolStr` that keeps strings of up to 23 bytes inline, and elements live in a
-  reused arena that is never wiped. Secret display text (revealed passwords, notes, list
-  usernames, the master password while revealed) therefore goes through `secret_text`: a
-  `SecretText` element keeps the string boxed outside the arena, and every heap copy is
-  registered and zeroized in place once GPUI has released it (a sweep every 1 s and on lock). On
-  lock, `forget_text_layouts` also resets GPUI's text‑layout caches and wipes the stack
-  (`scrub_stack`). The master‑password field and password
+  GPUI 0.3 it is a `SmolStr`, and elements live in a reused arena that is never wiped. Secret
+  display text (revealed passwords, notes, the detail view's fields, the master password while
+  revealed) goes through `secret_text::display`/`shared`, which registers the string's `Arc<str>`
+  and zeroizes it in place once GPUI has released it (a sweep every 1 s and on lock). It is drawn
+  through a `SecretText` element, which keeps the string boxed outside the arena. List‑row
+  usernames are drawn through `SecretText` too, but come from the entry list's ordinary
+  `SharedString`s, so the sweep doesn't cover them. Strings of up to 23 bytes are copied inline
+  into the `SharedString` itself; that copy sits in the `SecretText` box, which is freed but not
+  zeroized. On lock, `forget_text_layouts` also resets GPUI's text‑layout caches and wipes the
+  stack (`scrub_stack`). The master‑password field and password
   reveal use a custom masked input backed by `Zeroizing<Vec<u8>>`, with no undo stack. Revealed
   text is zeroized when the reveal times out or the vault locks. Key stretching runs off the UI thread.
 * **Crypto:** RustCrypto only (`twofish`, `cbc`, `sha2`, `hmac`, `subtle`, `zeroize`, `getrandom`).
