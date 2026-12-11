@@ -148,4 +148,6 @@ Known gaps:
 Closing the window locks the vault ("Lock and hide"). "Hide, keep unlocked"
 is an opt‑in under Settings → Closing the window: the vault then stays unlocked in the
 background until the auto‑lock time, a screen lock, sleep, or tray → Lock.
-Settings files that already say `close_action = hide` keep that choice.
+Settings files that already say `close_action = hide` keep that choice. "Quit" (also
+opt‑in) locks the vault, clears the clipboard and exits when the window closes. A
+missing or unknown `close_action` value means "Lock and hide".

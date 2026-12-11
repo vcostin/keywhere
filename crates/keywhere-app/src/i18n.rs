@@ -112,12 +112,12 @@ static TABLE: &[(&str, &str)] = &[
     ("{n} entries", "{n} intrări"),
     ("Clipboard clears in {s}s", "Clipboardul se golește în {s}s"),
     (
-        "Ctrl+N new · Ctrl+E edit · Ctrl+C password · Ctrl+B user · Ctrl+L lock",
-        "Ctrl+N nou · Ctrl+E editare · Ctrl+C parolă · Ctrl+B utilizator · Ctrl+L blocare",
+        "Ctrl+N new · Ctrl+E edit · Ctrl+C password · Ctrl+B user · Ctrl+L lock · Ctrl+W close",
+        "Ctrl+N nou · Ctrl+E editare · Ctrl+C parolă · Ctrl+B utilizator · Ctrl+L blocare · Ctrl+W închide",
     ),
     (
-        "⌘N new · ⌘E edit · ⌘C password · ⌘B user · ⌘L lock",
-        "⌘N nou · ⌘E editare · ⌘C parolă · ⌘B utilizator · ⌘L blocare",
+        "⌘N new · ⌘E edit · ⌘C password · ⌘B user · ⌘L lock · ⌘W close",
+        "⌘N nou · ⌘E editare · ⌘C parolă · ⌘B utilizator · ⌘L blocare · ⌘W închide",
     ),
     // sidebar / list
     ("All entries", "Toate intrările"),
@@ -320,6 +320,7 @@ static TABLE: &[(&str, &str)] = &[
     ("Closing the window", "La închiderea ferestrei"),
     ("Hide, keep unlocked", "Ascunde, rămâne deblocat"),
     ("Lock and hide", "Blochează și ascunde"),
+    ("Quit", "Ieșire"),
     ("Language", "Limbă"),
     ("Appearance", "Aspect"),
     ("Theme", "Temă"),

@@ -366,6 +366,17 @@ impl Browser {
         this
     }
 
+    /// Is a dialog open (entry editor, change master password, delete
+    /// confirmation, new group, upgrade)? The close shortcut leaves them
+    /// alone, so nothing typed is lost; each closes with Esc or its buttons.
+    pub fn has_dialog(&self) -> bool {
+        self.editor.is_some()
+            || self.rekey.is_some()
+            || self.confirm_delete.is_some()
+            || self.new_group.is_some()
+            || self.upgrade.is_some()
+    }
+
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editor.is_none() && self.confirm_delete.is_none() {
             // `--show` / the shortcut: a new search replaces the last one.
@@ -3097,9 +3108,9 @@ impl Render for Browser {
                         d.child(tf("Clipboard clears in {s}s", &[("s", &s.to_string())]))
                     })
                     .child(if cfg!(target_os = "macos") {
-                        crate::i18n::t("⌘N new · ⌘E edit · ⌘C password · ⌘B user · ⌘L lock")
+                        crate::i18n::t("⌘N new · ⌘E edit · ⌘C password · ⌘B user · ⌘L lock · ⌘W close")
                     } else {
-                        crate::i18n::t("Ctrl+N new · Ctrl+E edit · Ctrl+C password · Ctrl+B user · Ctrl+L lock")
+                        crate::i18n::t("Ctrl+N new · Ctrl+E edit · Ctrl+C password · Ctrl+B user · Ctrl+L lock · Ctrl+W close")
                     })
                     // Build watermark: which commit this binary is.
                     .child(

@@ -271,6 +271,16 @@ impl Render for SettingsView {
                 .on_click(|_, window, _| {
                     Self::change(|s| s.close_action = CloseAction::Hide, window)
                 }),
+            )
+            .child(
+                Self::chip(
+                    "close-quit".into(),
+                    t("Quit").into(),
+                    s.close_action == CloseAction::Quit,
+                )
+                .on_click(|_, window, _| {
+                    Self::change(|s| s.close_action = CloseAction::Quit, window)
+                }),
             );
 
         div()
