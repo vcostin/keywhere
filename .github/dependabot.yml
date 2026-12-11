@@ -30,6 +30,11 @@ updates:
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "image"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # windows-sys follows the version arboard, muda and tray-icon use:
+      # a newer 0.x of our own only adds a second copy to the Windows build.
+      # Move it when they do.
+      - dependency-name: "windows-sys"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   # Fuzz targets (own workspace and lockfile, see fuzz/README.md).
   - package-ecosystem: cargo
