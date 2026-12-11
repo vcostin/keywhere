@@ -213,7 +213,7 @@ header), and `tools/screenshots/shoot.sh` screenshots screens on a hidden KDE sc
 [tools/screenshots/README.md](tools/screenshots/README.md)).
 
 On macOS, building needs full Xcode for the Metal shader compiler (`metal`); the Command Line
-Tools alone aren't enough. Without Xcode, add `--features gpui/runtime_shaders` (shaders are then
+Tools alone aren't enough. Without Xcode, add `--features gpui_platform/runtime_shaders` (shaders are then
 compiled when the app starts). The prebuilt app doesn't need Xcode.
 
 ## Fonts

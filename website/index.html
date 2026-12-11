@@ -317,7 +317,7 @@
             <article class="gpui-card">
               <span class="gpui-num" aria-hidden="true">01</span>
               <h3>No web view, no browser engine</h3>
-              <p>Keywhere is a single native binary, about 17 MB on Windows. There is no HTML renderer or JavaScript runtime inside, which keeps the attack surface small.</p>
+              <p>Keywhere is a single native binary, about 20 MB on Windows. There is no HTML renderer or JavaScript runtime inside, which keeps the attack surface small.</p>
             </article>
             <article class="gpui-card">
               <span class="gpui-num" aria-hidden="true">02</span>
@@ -327,14 +327,14 @@
             <article class="gpui-card">
               <span class="gpui-num" aria-hidden="true">03</span>
               <h3>One language, full control of memory</h3>
-              <p>Rust end to end, so secrets can be zeroized. Small patches to GPUI make sure its text‑layout caches don't keep revealed passwords around, and a <a href="https://github.com/vcostin/keywhere/blob/main/docs/security/ram-test.md">RAM‑residue test</a> checks it.</p>
+              <p>Rust end to end, so secrets can be zeroized. Keywhere keeps revealed passwords out of GPUI's reused text memory and wipes its text‑layout caches on lock, and a <a href="https://github.com/vcostin/keywhere/blob/main/docs/security/ram-test.md">RAM‑residue test</a> checks it.</p>
             </article>
           </div>
 
           <div class="tradeoffs">
             <h3>The trade‑offs</h3>
             <ul>
-              <li><strong>GPUI is young</strong> (version 0.2). Keywhere carries a patched copy for the window icon, keeping the tray alive when the window closes, and clearing caches; each patch is listed in the root <code>Cargo.toml</code>.</li>
+              <li><strong>GPUI is young</strong> (version 0.3, pre‑1.0), so upgrades can still break things. Keywhere uses the released version from crates.io, with no patched copy.</li>
               <li><strong>Longer builds</strong> than a web stack.</li>
               <li><strong>No mobile target.</strong></li>
             </ul>
