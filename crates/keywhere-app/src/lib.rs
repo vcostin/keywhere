@@ -65,6 +65,9 @@ struct AppState {
     /// foreground tick): what to run with it once it exists. Show/Open
     /// requests made meanwhile queue here instead of opening a second one.
     opening: Option<Vec<AfterOpen>>,
+    /// A sleep lock is waiting for the opening window: acknowledge it (let
+    /// the system sleep) once that window is locked, or if it fails to open.
+    sleep_ack_pending: bool,
     /// Unlocked vault kept while the window is hidden to the tray. Dropped
     /// (zeroized) on lock, after the auto-lock time, on screen lock / sleep, on quit.
     hidden: Option<HiddenSession>,
@@ -901,6 +904,7 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
             tray,
             window: None,
             opening: None,
+            sleep_ack_pending: false,
             hidden: None,
         });
         cx.on_app_quit(|cx| {
@@ -1027,6 +1031,10 @@ fn open_main_window(with: OpenWith, cx: &mut App, then: AfterOpen) {
                 // failed. Without a tray there is nothing left to show.
                 Err(e) => {
                     eprintln!("Keywhere: could not open the window: {e:#}");
+                    if std::mem::take(&mut cx.global_mut::<AppState>().sleep_ack_pending) {
+                        secret_text::sweep();
+                        sys::ack_lock();
+                    }
                     if !cx.global::<AppState>().tray.available() {
                         cx.quit();
                     }
@@ -1138,16 +1146,31 @@ fn show_window(
 }
 
 /// A window being opened may already hold the hidden session (GPUI builds it
-/// before our completion runs), so lock it as soon as it is there.
-fn lock_opening_window(cx: &mut App) {
-    if let Some(waiting) = cx.global_mut::<AppState>().opening.as_mut() {
-        waiting.push(Box::new(|w, cx| {
+/// before our completion runs), so lock it as soon as it is there, before
+/// anything else queued for it runs. With `sleep`, the sleep lock is
+/// acknowledged after that. Returns whether a window was opening.
+fn lock_opening_window(sleep: bool, cx: &mut App) -> bool {
+    let state = cx.global_mut::<AppState>();
+    let Some(waiting) = state.opening.as_mut() else {
+        return false;
+    };
+    waiting.insert(
+        0,
+        Box::new(move |w, cx| {
             let _ = w.update(cx, |shell, window, cx| {
                 shell.lock(window, cx);
                 window.refresh();
             });
-        }));
+            if sleep && std::mem::take(&mut cx.global_mut::<AppState>().sleep_ack_pending) {
+                secret_text::sweep();
+                sys::ack_lock();
+            }
+        }),
+    );
+    if sleep {
+        state.sleep_ack_pending = true;
     }
+    true
 }
 
 fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
@@ -1166,14 +1189,15 @@ fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
         sys::SysEvent::Show(token) => show_window(token, cx, |_, _| {}),
         sys::SysEvent::Lock => {
             drop_hidden_session(cx);
-            lock_opening_window(cx);
+            lock_opening_window(false, cx);
             if let Some(w) = window {
                 let _ = w.update(cx, |shell, window, cx| shell.lock(window, cx));
             }
         }
         sys::SysEvent::LockForSleep => {
             drop_hidden_session(cx);
-            lock_opening_window(cx);
+            // A window still opening acknowledges once it is locked.
+            let deferred = lock_opening_window(true, cx);
             if let Some(w) = window {
                 let _ = w.update(cx, |shell, window, cx| {
                     shell.lock(window, cx);
@@ -1182,8 +1206,10 @@ fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
                     window.refresh();
                 });
             }
-            secret_text::sweep();
-            sys::ack_lock();
+            if !deferred {
+                secret_text::sweep();
+                sys::ack_lock();
+            }
         }
         sys::SysEvent::Hide => {
             if let Some(w) = window {
