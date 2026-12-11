@@ -123,7 +123,7 @@ still opens with the old password, so delete it if the old password may be known
 macOS/Windows: auto‑lock on screen lock, user switch and sleep (Windows also when the display
 turns off), clipboard protection and the tray icon (menu bar on macOS, notification area on
 Windows: Open Keywhere / Lock / Quit) work; the window is kept out of screen captures. Closing the window
-locks and hides to the tray as on Linux (same setting); on macOS the Dock icon brings it back.
+locks and hides to the tray as on Linux (same setting, including *Quit*); on macOS the Dock icon brings it back.
 
 ### Settings and language
 
