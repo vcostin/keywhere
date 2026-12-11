@@ -2186,7 +2186,8 @@ impl Browser {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
-                            .child(sub),
+                            // Username: kept out of GPUI's element arena.
+                            .child(crate::secret_text::SecretText::new(sub)),
                     ),
             )
             .when_some(exp_badge, |d, (t, col)| {

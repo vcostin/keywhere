@@ -1137,6 +1137,19 @@ fn show_window(
     }
 }
 
+/// A window being opened may already hold the hidden session (GPUI builds it
+/// before our completion runs), so lock it as soon as it is there.
+fn lock_opening_window(cx: &mut App) {
+    if let Some(waiting) = cx.global_mut::<AppState>().opening.as_mut() {
+        waiting.push(Box::new(|w, cx| {
+            let _ = w.update(cx, |shell, window, cx| {
+                shell.lock(window, cx);
+                window.refresh();
+            });
+        }));
+    }
+}
+
 fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
     let window = cx.global::<AppState>().window;
     match ev {
@@ -1153,12 +1166,14 @@ fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
         sys::SysEvent::Show(token) => show_window(token, cx, |_, _| {}),
         sys::SysEvent::Lock => {
             drop_hidden_session(cx);
+            lock_opening_window(cx);
             if let Some(w) = window {
                 let _ = w.update(cx, |shell, window, cx| shell.lock(window, cx));
             }
         }
         sys::SysEvent::LockForSleep => {
             drop_hidden_session(cx);
+            lock_opening_window(cx);
             if let Some(w) = window {
                 let _ = w.update(cx, |shell, window, cx| {
                     shell.lock(window, cx);

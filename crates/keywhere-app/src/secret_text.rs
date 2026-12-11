@@ -1,12 +1,10 @@
 //! Displaying secrets with GPUI without leaving copies in freed memory.
 //!
-//! GPUI can only draw text from a `SharedString`, which is an `Arc<str>` and
-//! is *not* zeroized on drop. We can't avoid handing GPUI an `Arc<str>`, but we
-//! can own one reference to it ourselves: every secret display string is
-//! registered here, and [`sweep`] (run periodically and on lock) zeroizes each
-//! one in place as soon as we hold the *only* remaining reference, meaning
-//! GPUI's element tree and line-layout cache have let go of it. Only then is
-//! it freed.
+//! GPUI can only draw text from a `SharedString`, which is *not* zeroized on
+//! drop. Every secret display string is made here from an `Arc<str>` we keep
+//! one reference to, and [`sweep`] (run periodically and on lock) zeroizes
+//! each one in place as soon as we hold the *only* remaining reference. Only
+//! then is it freed.
 //!
 //! Zeroing a `str` to all-NUL bytes keeps it valid UTF-8.
 //!
