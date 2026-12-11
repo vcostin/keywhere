@@ -274,10 +274,9 @@ pub fn sanitize_holder(h: &str) -> String {
     out
 }
 
+/// Only names a temporary file: an RNG failure (all zeros) is harmless.
 fn rand_u32() -> u32 {
-    let mut b = [0u8; 4];
-    let _ = getrandom::fill(&mut b);
-    u32::from_le_bytes(b)
+    u32::from_le_bytes(crate::random().unwrap_or_default())
 }
 
 #[cfg(test)]

@@ -113,9 +113,7 @@ fn uniform(n: usize) -> Result<usize, Error> {
     let n = n as u32;
     let zone = u32::MAX - (u32::MAX % n);
     loop {
-        let mut b = [0u8; 4];
-        getrandom::fill(&mut b).map_err(|_| Error::Rng)?;
-        let v = u32::from_le_bytes(b);
+        let v = u32::from_le_bytes(crate::random()?);
         if v < zone {
             return Ok((v % n) as usize);
         }

@@ -39,6 +39,33 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
+/// `N` bytes from the OS CSPRNG.
+pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
+    let mut b = [0u8; N];
+    getrandom::fill(&mut b).map_err(|_| Error::Rng)?;
+    Ok(b)
+}
+
+/// A random record UUID with the RFC 4122 v4 bits set, as Password Safe
+/// generates them.
+pub(crate) fn random_uuid() -> Result<[u8; 16], Error> {
+    let mut u: [u8; 16] = random()?;
+    u[6] = (u[6] & 0x0f) | 0x40;
+    u[8] = (u[8] & 0x3f) | 0x80;
+    Ok(u)
+}
+
+/// Replace the data of the first field of `kind` (wiping the old bytes), or
+/// append a new field.
+fn set_field(fields: &mut Vec<Field>, kind: u8, data: Vec<u8>) {
+    if let Some(f) = fields.iter_mut().find(|f| f.kind == kind) {
+        f.data.iter_mut().for_each(|b| *b = 0);
+        f.data = data;
+    } else {
+        fields.push(Field { kind, data });
+    }
+}
+
 /// Is `c` invisible or able to reorder/hide surrounding text? (C0/C1
 /// controls, bidi embeddings/overrides/isolates and marks, zero-width
 /// characters, the BOM). Vault strings are attacker-controllable in a shared
@@ -71,6 +98,8 @@ pub fn display_safe(s: &str) -> std::borrow::Cow<'_, str> {
 /// Header field types (subset Keywhere writes).
 pub mod hdr {
     pub const VERSION: u8 = 0x00;
+    /// Data of the VERSION field Keywhere writes (format 3.13).
+    pub const VERSION_DATA: [u8; 2] = [0x0d, 0x03];
     pub const UUID: u8 = 0x01;
     pub const LAST_SAVE_TIME: u8 = 0x04;
     pub const LAST_SAVE_WHAT: u8 = 0x06;
@@ -137,11 +166,7 @@ pub struct Record {
 
 impl Record {
     pub fn new() -> Result<Self, Error> {
-        let mut uuid = [0u8; 16];
-        getrandom::fill(&mut uuid).map_err(|_| Error::Rng)?;
-        // RFC 4122 v4 bits, as Password Safe generates.
-        uuid[6] = (uuid[6] & 0x0f) | 0x40;
-        uuid[8] = (uuid[8] & 0x3f) | 0x80;
+        let uuid = random_uuid()?;
         let now = now_secs();
         let mut r = Record::default();
         r.set(rec::UUID, uuid.to_vec());
@@ -163,12 +188,7 @@ impl Record {
     }
 
     pub fn set(&mut self, kind: u8, data: Vec<u8>) {
-        if let Some(f) = self.fields.iter_mut().find(|f| f.kind == kind) {
-            f.data.iter_mut().for_each(|b| *b = 0);
-            f.data = data;
-        } else {
-            self.fields.push(Field { kind, data });
-        }
+        set_field(&mut self.fields, kind, data);
     }
 
     pub fn set_text(&mut self, kind: u8, s: &str) {
@@ -194,6 +214,13 @@ impl Record {
     /// Set the group from path segments, escaping literal dots as "\.".
     pub fn set_group_path(&mut self, segments: &[&str]) {
         self.set_text(rec::GROUP, &encode_group_path(segments));
+    }
+
+    /// Group path segments; '.' separates levels, "\." is a literal dot.
+    pub fn group_path(&self) -> Vec<String> {
+        self.text(rec::GROUP)
+            .map(decode_group_path)
+            .unwrap_or_default()
     }
 
     pub fn title(&self) -> &str {
@@ -316,12 +343,6 @@ impl Record {
         }
         self.set_text(rec::PW_HISTORY, &s);
     }
-    /// Group path segments; '.' separates levels, "\." is a literal dot.
-    pub fn group_path(&self) -> Vec<String> {
-        self.text(rec::GROUP)
-            .map(decode_group_path)
-            .unwrap_or_default()
-    }
 }
 
 /// Default number of previous passwords kept when Keywhere starts a history.
@@ -377,45 +398,34 @@ impl Vault {
     /// Password Safe v2 files (Password Gorilla legacy) are detected and kept
     /// in v2 on save; see [`Vault::format`] and [`Vault::upgrade_to_v3`].
     pub fn decrypt(bytes: &[u8], password: &[u8]) -> Result<Self, Error> {
-        let disk_hash = Some(Sha256::digest(bytes).into());
-        if bytes.len() >= 4 && &bytes[..4] == b"PWS3" {
+        let (header, records, key) = if bytes.starts_with(b"PWS3") {
             let (raw, mut key) = psafe3::decode(bytes, password)?;
             if key.iterations < psafe3::MIN_ITERATIONS_ON_SAVE {
                 key = KeyMaterial::derive(password, psafe3::MIN_ITERATIONS_ON_SAVE)?;
             }
-            let mut v = Vault {
-                header: raw.header.clone(),
-                records: raw
-                    .records
-                    .iter()
-                    .map(|r| Record { fields: r.clone() })
-                    .collect(),
-                key: VaultKey::V3(key),
-                disk_hash,
-            };
-            v.normalize_uuids()?;
-            return Ok(v);
-        }
-        if psafe2::looks_like_v2(bytes) {
+            (raw.header, raw.records, VaultKey::V3(key))
+        } else if psafe2::looks_like_v2(bytes) {
             let (raw, key) = psafe2::decode(bytes, password)?;
-            let mut v = Vault {
-                header: vec![],
-                records: raw
-                    .records
-                    .into_iter()
-                    .map(|fields| Record { fields })
-                    .collect(),
-                key: VaultKey::V2 {
-                    key,
-                    prefs: raw.prefs,
-                    utf8: raw.utf8,
-                },
-                disk_hash,
+            let key = VaultKey::V2 {
+                key,
+                prefs: raw.prefs,
+                utf8: raw.utf8,
             };
-            v.normalize_uuids()?;
-            return Ok(v);
-        }
-        Err(Error::NotPsafe3)
+            (vec![], raw.records, key)
+        } else {
+            return Err(Error::NotPsafe3);
+        };
+        let mut v = Vault {
+            header,
+            records: records
+                .into_iter()
+                .map(|fields| Record { fields })
+                .collect(),
+            key,
+            disk_hash: Some(Sha256::digest(bytes).into()),
+        };
+        v.normalize_uuids()?;
+        Ok(v)
     }
 
     /// Every record must have a unique 16-byte UUID: edits and deletes find
@@ -429,15 +439,12 @@ impl Vault {
                 .uuid()
                 .is_some_and(|u| u.len() == 16 && seen.insert(u.to_vec()));
             if !ok {
-                let mut u = [0u8; 16];
-                loop {
-                    getrandom::fill(&mut u).map_err(|_| Error::Rng)?;
-                    u[6] = (u[6] & 0x0f) | 0x40;
-                    u[8] = (u[8] & 0x3f) | 0x80;
+                let u = loop {
+                    let u = random_uuid()?;
                     if seen.insert(u.to_vec()) {
-                        break;
+                        break u;
                     }
-                }
+                };
                 r.set(rec::UUID, u.to_vec());
                 fixed += 1;
             }
@@ -507,18 +514,7 @@ impl Vault {
         if !key.verify(password) {
             return Err(Error::WrongPassword);
         }
-        let mut uuid = [0u8; 16];
-        getrandom::fill(&mut uuid).map_err(|_| Error::Rng)?;
-        self.header = vec![
-            Field {
-                kind: hdr::VERSION,
-                data: vec![0x0d, 0x03],
-            },
-            Field {
-                kind: hdr::UUID,
-                data: uuid.to_vec(),
-            },
-        ];
+        self.header = new_v3_header()?;
         self.key = VaultKey::V3(KeyMaterial::derive(
             password,
             psafe3::MIN_ITERATIONS_ON_SAVE,
@@ -529,21 +525,9 @@ impl Vault {
 
     /// A new, empty vault.
     pub fn create(password: &[u8]) -> Result<Self, Error> {
-        let mut uuid = [0u8; 16];
-        getrandom::fill(&mut uuid).map_err(|_| Error::Rng)?;
-        let header = vec![
-            Field {
-                kind: hdr::VERSION,
-                data: vec![0x0d, 0x03],
-            },
-            Field {
-                kind: hdr::UUID,
-                data: uuid.to_vec(),
-            },
-        ];
         let key = KeyMaterial::derive(password, psafe3::MIN_ITERATIONS_ON_SAVE)?;
         Ok(Vault {
-            header,
+            header: new_v3_header()?,
             records: vec![],
             key: VaultKey::V3(key),
             disk_hash: None,
@@ -594,15 +578,6 @@ impl Vault {
         Ok(())
     }
 
-    fn set_header(&mut self, kind: u8, data: Vec<u8>) {
-        if let Some(f) = self.header.iter_mut().find(|f| f.kind == kind) {
-            f.data.iter_mut().for_each(|b| *b = 0);
-            f.data = data;
-        } else {
-            self.header.push(Field { kind, data });
-        }
-    }
-
     pub fn encrypt(&mut self) -> Result<Vec<u8>, Error> {
         if let VaultKey::V2 { key, prefs, utf8 } = &self.key {
             let raw = psafe2::RawDbV2 {
@@ -617,12 +592,17 @@ impl Vault {
                 0,
                 Field {
                     kind: hdr::VERSION,
-                    data: vec![0x0d, 0x03],
+                    data: hdr::VERSION_DATA.to_vec(),
                 },
             );
         }
-        self.set_header(hdr::LAST_SAVE_TIME, now_secs().to_le_bytes().to_vec());
-        self.set_header(
+        set_field(
+            &mut self.header,
+            hdr::LAST_SAVE_TIME,
+            now_secs().to_le_bytes().to_vec(),
+        );
+        set_field(
+            &mut self.header,
             hdr::LAST_SAVE_WHAT,
             format!("Keywhere V{}", env!("CARGO_PKG_VERSION")).into_bytes(),
         );
@@ -642,11 +622,17 @@ impl Vault {
         let Some(ours) = self.disk_hash else {
             return Ok(path.exists());
         };
-        match fs::read(path) {
-            Ok(b) => Ok(<[u8; 32]>::from(Sha256::digest(&b)) != ours),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
-            Err(e) => Err(e.into()),
+        Ok(file_hash(path)? != Some(ours))
+    }
+
+    /// Decrypt freshly written bytes with the key we hold: a save only
+    /// counts once what landed on disk opens again.
+    fn verify_written(&self, bytes: &[u8]) -> Result<(), Error> {
+        match &self.key {
+            VaultKey::V3(k) => drop(psafe3::decode_with_key(bytes, k)?),
+            VaultKey::V2 { key, .. } => drop(psafe2::decode_with_key(bytes, key)?),
         }
+        Ok(())
     }
 
     /// Safe save. Refuses with [`Error::Conflict`] if the file changed on
@@ -677,15 +663,8 @@ impl Vault {
         write_new_file(path, &bytes)?;
         let result = (|| {
             let on_disk = Zeroizing::new(fs::read(path)?);
-            match &self.key {
-                VaultKey::V3(k) => drop(psafe3::decode_with_key(&on_disk, k)?),
-                VaultKey::V2 { key, .. } => drop(psafe2::decode_with_key(&on_disk, key)?),
-            }
-            if let Some(dir) = path.parent() {
-                if let Ok(d) = fs::File::open(dir) {
-                    let _ = d.sync_all();
-                }
-            }
+            self.verify_written(&on_disk)?;
+            sync_parent_dir(path);
             self.disk_hash = Some(Sha256::digest(&on_disk[..]).into());
             Ok(())
         })();
@@ -722,10 +701,7 @@ impl Vault {
         let result = (|| {
             write_new_file(&tmp, &bytes)?;
             let on_disk = Zeroizing::new(fs::read(&tmp)?);
-            match &self.key {
-                VaultKey::V3(k) => drop(psafe3::decode_with_key(&on_disk, k)?),
-                VaultKey::V2 { key, .. } => drop(psafe2::decode_with_key(&on_disk, key)?),
-            }
+            self.verify_written(&on_disk)?;
 
             let prev = match fs::read(path) {
                 Ok(b) => Some(Zeroizing::new(b)),
@@ -746,22 +722,11 @@ impl Vault {
                 }
                 r?;
             }
-            if check {
-                let now: Option<[u8; 32]> = match fs::read(path) {
-                    Ok(b) => Some(Sha256::digest(&b).into()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(e) => return Err(e.into()),
-                };
-                if now != prev_hash {
-                    return Err(Error::Conflict);
-                }
+            if check && file_hash(path)? != prev_hash {
+                return Err(Error::Conflict);
             }
             fs::rename(&tmp, path)?;
-            if let Some(dir) = path.parent() {
-                if let Ok(d) = fs::File::open(dir) {
-                    let _ = d.sync_all();
-                }
-            }
+            sync_parent_dir(path);
             // The save has happened: from here on, nothing may report failure.
             // Track what really landed (normally exactly `bytes`; if it can't
             // be read back, what we wrote and verified).
@@ -962,6 +927,39 @@ impl PasswordChange {
     }
 }
 
+/// Header of a new v3 vault: format version and a fresh database UUID.
+fn new_v3_header() -> Result<Vec<Field>, Error> {
+    Ok(vec![
+        Field {
+            kind: hdr::VERSION,
+            data: hdr::VERSION_DATA.to_vec(),
+        },
+        Field {
+            kind: hdr::UUID,
+            data: random::<16>()?.to_vec(),
+        },
+    ])
+}
+
+/// SHA-256 of the file at `path`; `None` if there is no such file.
+fn file_hash(path: &Path) -> Result<Option<[u8; 32]>, Error> {
+    match fs::read(path) {
+        Ok(b) => Ok(Some(Sha256::digest(&b).into())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Best-effort fsync of the directory holding `path`, so a create or rename
+/// in it is durable.
+fn sync_parent_dir(path: &Path) {
+    if let Some(dir) = path.parent() {
+        if let Ok(d) = fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+}
+
 /// Where a save of `path` really lands: a symlinked vault (e.g. a link into
 /// a sync folder) is saved into its target, so the link survives and the sync
 /// client sees the change. A dangling link is an error.
@@ -1059,8 +1057,7 @@ pub fn restrict_permissions(path: &Path) -> std::io::Result<()> {
 }
 
 fn temp_path(path: &Path) -> Result<PathBuf, Error> {
-    let mut r = [0u8; 8];
-    getrandom::fill(&mut r).map_err(|_| Error::Rng)?;
+    let r: [u8; 8] = random()?;
     let hex: String = r.iter().map(|b| format!("{b:02x}")).collect();
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".tmp.{hex}"));
@@ -1120,9 +1117,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn symlinked_vault_is_saved_into_its_target() {
-        let dir = std::env::temp_dir().join(format!("kw-link-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("link");
         let real = dir.join("real.psafe3");
         let link = dir.join("link.psafe3");
         let mut v = Vault::create(b"pw-for-test").unwrap();
@@ -1141,9 +1136,7 @@ mod tests {
 
     #[test]
     fn password_change_checks_rekeys_and_rolls_back() {
-        let dir = std::env::temp_dir().join(format!("kw-pwchange-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("pwchange");
         let path = dir.join("v.psafe3");
         let mut v = Vault::create(b"old-password").unwrap();
         v.records.push(Record::new().unwrap());
@@ -1179,9 +1172,7 @@ mod tests {
 
     #[test]
     fn save_new_creates_but_never_replaces() {
-        let dir = std::env::temp_dir().join(format!("kw-new-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("new");
         let path = dir.join("new.psafe3");
         let mut v = Vault::create(b"pw-for-test").unwrap();
         v.save_new(&path).unwrap();
@@ -1221,9 +1212,7 @@ mod tests {
 
     #[test]
     fn save_copy_keeps_conflict_tracking() {
-        let dir = std::env::temp_dir().join(format!("kw-copy-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("copy");
         let main = dir.join("v.psafe3");
         let mut v = Vault::create(b"pw-for-test").unwrap();
         v.save(&main).unwrap();
@@ -1408,9 +1397,7 @@ mod tests {
 
     #[test]
     fn safe_save_roundtrip_and_backup() {
-        let dir = std::env::temp_dir().join(format!("kw-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("test");
         let path = dir.join("vault.psafe3");
         fs::write(&path, FIXTURE).unwrap();
         let mut v = Vault::open(&path, b"test123").unwrap();
