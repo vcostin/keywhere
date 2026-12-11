@@ -68,7 +68,8 @@ crates/
   doesn't reach is wiped when it is freed: the process‑wide allocator (`alloc.rs`) zeroes every
   heap block on free. On lock, `forget_text_layouts` also resets GPUI's text‑layout caches and wipes the
   stack (`scrub_stack`). The master‑password field and password
-  reveal use a custom masked input backed by `Zeroizing<Vec<u8>>`, with no undo stack. Revealed
+  reveal use Keywhere's own text field, backed by a `Zeroizing<String>` that is rebuilt on every
+  edit; its undo snapshots are `Zeroizing` too. Revealed
   text is zeroized when the reveal times out or the vault locks. Key stretching runs off the UI thread.
 * **Crypto:** RustCrypto only (`twofish`, `cbc`, `sha2`, `hmac`, `subtle`, `zeroize`, `getrandom`).
   The only crypto code we write is the psafe3 key‑wrap (two Twofish‑ECB blocks) and the record
