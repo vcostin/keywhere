@@ -48,11 +48,11 @@ pub fn start_tray(tx: EventTx) -> Option<TrayHandle> {
         .ok()?;
 
     let t = tx.clone();
-    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
         if let Some(ev) = menu_event(&e.id.0) {
             let _ = t.unbounded_send(ev);
         }
-    }));
+    })));
     // Windows convention: left click opens the app, right click shows the
     // menu. macOS: the menu opens on click, like other menu-bar items.
     #[cfg(windows)]
