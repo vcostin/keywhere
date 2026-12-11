@@ -5,7 +5,7 @@ members = ["crates/keywhere-core", "crates/keywhere-app"]
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "0.1.8"
+version = "0.2.0"
 
 # Pull-request checks (`--profile ci`): our app code builds fast (no
 # optimisation, no debug info), while dependencies and the crypto engine are
