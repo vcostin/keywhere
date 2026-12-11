@@ -13,6 +13,8 @@ pub enum CloseAction {
     Hide,
     /// Lock the vault, then hide to the tray.
     Lock,
+    /// Lock the vault and quit: no tray icon is left running.
+    Quit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,11 +87,12 @@ impl Settings {
                     }
                 }
                 "close_action" => {
-                    // Only an explicit "hide" keeps the vault unlocked.
-                    s.close_action = if v == "hide" {
-                        CloseAction::Hide
-                    } else {
-                        CloseAction::Lock
+                    // Only an explicit "hide" keeps the vault unlocked;
+                    // anything unknown locks (audit KW-H1).
+                    s.close_action = match v {
+                        "hide" => CloseAction::Hide,
+                        "quit" => CloseAction::Quit,
+                        _ => CloseAction::Lock,
                     }
                 }
                 "menu_entry" => s.menu_entry = v != "off",
@@ -116,6 +119,7 @@ impl Settings {
             match self.close_action {
                 CloseAction::Hide => "hide",
                 CloseAction::Lock => "lock",
+                CloseAction::Quit => "quit",
             },
             self.language.map(Lang::code).unwrap_or("system"),
             self.theme.code(),
@@ -184,6 +188,21 @@ mod tests {
             Settings::parse("close_action = hide").close_action,
             CloseAction::Hide
         );
+        assert_eq!(
+            Settings::parse("close_action = quit").close_action,
+            CloseAction::Quit
+        );
+        assert_eq!(
+            Settings::parse("close_action = QUIT").close_action,
+            CloseAction::Lock
+        );
+        for a in [CloseAction::Lock, CloseAction::Hide, CloseAction::Quit] {
+            let s = Settings {
+                close_action: a,
+                ..Settings::default()
+            };
+            assert_eq!(Settings::parse(&s.serialize()).close_action, a);
+        }
     }
 
     #[test]

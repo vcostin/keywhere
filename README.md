@@ -97,6 +97,7 @@ still opens with the old password, so delete it if the old password may be known
 | `Ctrl+Shift+P` | Change the master password |
 | `Ctrl+L` | Lock (also automatic after 5 min idle) |
 | `Ctrl+,` | Settings |
+| `Ctrl+W` | Close the window, as its close button does (closes Settings when open; ignored while another dialog is open) |
 | `Ctrl+Q` | Quit |
 
 ### Tray, global shortcut and auto‑lock
@@ -106,7 +107,8 @@ still opens with the old password, so delete it if the old password may be known
 * **Closing the window locks the vault and hides Keywhere** to the tray (no taskbar entry); the tray
   icon brings back the unlock screen. Settings → *Closing the window* → *Hide, keep unlocked* instead **keeps the vault
   unlocked** in the background: the hidden session then still auto‑locks after the idle time, on screen lock / sleep,
-  via tray → *Lock*, and on quit. Without a tray, closing locks and quits.
+  via tray → *Lock*, and on quit. *Quit* makes closing lock the vault, clear the clipboard and exit, with no tray
+  icon left running. Without a tray, closing locks and quits.
 * **Global shortcut:** Keywhere is single‑instance. Bind any key to the command `keywhere --show`
   (KDE: *System Settings → Keyboard → Shortcuts → Add New → Command*; GNOME: *Settings → Keyboard →
   Custom Shortcuts*; Windows: a desktop or Start menu shortcut to `Keywhere.exe --show`
@@ -121,13 +123,13 @@ still opens with the old password, so delete it if the old password may be known
 macOS/Windows: auto‑lock on screen lock, user switch and sleep (Windows also when the display
 turns off), clipboard protection and the tray icon (menu bar on macOS, notification area on
 Windows: Open Keywhere / Lock / Quit) work; the window is kept out of screen captures. Closing the window
-locks and hides to the tray as on Linux (same setting); on macOS the Dock icon brings it back.
+locks and hides to the tray as on Linux (same setting, including *Quit*); on macOS the Dock icon brings it back.
 
 ### Settings and language
 
 The gear button (or `Ctrl+,` / `⌘,`) opens **Settings**: auto‑lock time (1–60 min or never),
-clipboard clear time (5–120 s), what closing the window does (lock and hide — the default — or
-hide and keep unlocked), the **theme** (System, Dark — the default —, Light) and the **language**
+clipboard clear time (5–120 s), what closing the window does (lock and hide — the default —,
+hide and keep unlocked, or quit), the **theme** (System, Dark — the default —, Light) and the **language**
 (System, English, Română). Settings apply immediately and are stored in
 `settings` under `~/.config/keywhere/` (Linux), `~/Library/Application Support/keywhere/` (macOS)
 or `%APPDATA%\keywhere\` (Windows); never secrets. Translations live in

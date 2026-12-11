@@ -338,22 +338,39 @@ impl Shell {
         }
     }
 
+    /// Cmd-W / Ctrl-W. Settings applies changes at once, so like a
+    /// preferences window it simply closes. Any other dialog (entry editor,
+    /// change master password, "Open …?", …) ignores the shortcut, so
+    /// unsaved input is never thrown away by a stray key; Esc or its buttons
+    /// close it. Otherwise: exactly what the window's close button does.
+    pub(crate) fn close_shortcut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog = self.pending_open.is_some()
+            || matches!(&self.screen, Screen::Vault(b) if b.read(cx).has_dialog());
+        match close_shortcut_step(self.settings.is_some(), dialog) {
+            ShortcutStep::CloseSettings => self.close_settings(window, cx),
+            ShortcutStep::Ignore => {}
+            ShortcutStep::CloseWindow => self.close_window(window, cx),
+        }
+    }
+
     /// Window close button / Alt+F4. With a tray: the window is removed
     /// entirely (no taskbar entry); by default the vault locks first. With
     /// "Hide, keep unlocked" chosen, an unlocked session is kept in the
     /// background (auto-locks after the auto-lock time, on screen lock / sleep, tray
-    /// → Lock, quit); tray → Open brings it back unlocked. Without a tray:
-    /// quit. (The app runs with `QuitMode::Explicit`, so closing the last
+    /// → Lock, quit); tray → Open brings it back unlocked. With "Quit"
+    /// chosen, or without a tray: lock (clearing the clipboard) and quit,
+    /// as the Quit command does. (The app runs with `QuitMode::Explicit`, so closing the last
     /// window doesn't end it.)
     pub(crate) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tray = cx.has_global::<AppState>() && cx.global::<AppState>().tray.available();
-        if !tray {
-            self.lock(window, cx);
-            cx.quit();
-            return;
-        }
-        if settings::get().close_action == settings::CloseAction::Lock {
-            self.lock(window, cx);
+        match close_outcome(tray, settings::get().close_action) {
+            CloseOutcome::Quit => {
+                self.lock(window, cx);
+                cx.quit();
+                return;
+            }
+            CloseOutcome::Hide { lock: true } => self.lock(window, cx),
+            CloseOutcome::Hide { lock: false } => {}
         }
         if let Screen::Vault(b) = &self.screen {
             let path = b.read(cx).path.clone();
@@ -672,6 +689,9 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &CloseShortcut, window, cx| this.close_shortcut(window, cx)),
+            )
             .relative()
             .child(match &self.screen {
                 Screen::Unlock(v) => v.clone().into_any_element(),
@@ -886,6 +906,7 @@ fn run_inner(path: Option<PathBuf>, preunlocked: Preunlocked, select: Option<Str
                 cx,
             ),
             bind("secondary-q", Quit, None, cx),
+            bind("secondary-w", CloseShortcut, None, cx),
             bind("secondary-,", OpenSettings, None, cx),
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());
@@ -1055,6 +1076,43 @@ fn file_url_path(u: &str) -> Option<PathBuf> {
     url.to_file_path().ok()
 }
 
+/// What closing the window does.
+#[derive(Debug, PartialEq, Eq)]
+enum CloseOutcome {
+    /// Lock (clearing the clipboard) and quit; no tray icon is left.
+    Quit,
+    /// Remove the window and keep running in the tray, locked first or not.
+    Hide { lock: bool },
+}
+
+fn close_outcome(tray: bool, action: settings::CloseAction) -> CloseOutcome {
+    use settings::CloseAction;
+    match action {
+        _ if !tray => CloseOutcome::Quit,
+        CloseAction::Quit => CloseOutcome::Quit,
+        CloseAction::Lock => CloseOutcome::Hide { lock: true },
+        CloseAction::Hide => CloseOutcome::Hide { lock: false },
+    }
+}
+
+/// What Cmd-W / Ctrl-W does, see [`Shell::close_shortcut`].
+#[derive(Debug, PartialEq, Eq)]
+enum ShortcutStep {
+    CloseSettings,
+    Ignore,
+    CloseWindow,
+}
+
+fn close_shortcut_step(settings_open: bool, dialog_open: bool) -> ShortcutStep {
+    if settings_open {
+        ShortcutStep::CloseSettings
+    } else if dialog_open {
+        ShortcutStep::Ignore
+    } else {
+        ShortcutStep::CloseWindow
+    }
+}
+
 /// A key binding. `secondary-` is Cmd on macOS and Ctrl elsewhere; GPUI 0.3
 /// resolves it only when loading bindings against the running platform.
 fn bind(keys: &str, action: impl gpui::Action, context: Option<&str>, cx: &App) -> KeyBinding {
@@ -1220,7 +1278,7 @@ fn handle_sys_event(ev: sys::SysEvent, cx: &mut App) {
     }
 }
 
-gpui::actions!(keywhere, [Quit, OpenSettings]);
+gpui::actions!(keywhere, [Quit, OpenSettings, CloseShortcut]);
 
 /// The AppImage just added itself to the app menu: say so once, with Undo.
 static MENU_NOTICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1295,5 +1353,75 @@ mod text_cache_tests {
             forget_text_layouts(window);
             assert_eq!(Arc::strong_count(&layout), 1, "cache still holds it");
         });
+    }
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+    use crate::settings::CloseAction;
+    use gpui::{FocusHandle, TestAppContext};
+
+    #[test]
+    fn close_outcomes() {
+        assert_eq!(
+            close_outcome(true, CloseAction::Lock),
+            CloseOutcome::Hide { lock: true }
+        );
+        assert_eq!(
+            close_outcome(true, CloseAction::Hide),
+            CloseOutcome::Hide { lock: false }
+        );
+        assert_eq!(close_outcome(true, CloseAction::Quit), CloseOutcome::Quit);
+        // No tray icon to come back from: every choice quits.
+        for a in [CloseAction::Lock, CloseAction::Hide, CloseAction::Quit] {
+            assert_eq!(close_outcome(false, a), CloseOutcome::Quit);
+        }
+    }
+
+    #[test]
+    fn close_shortcut_spares_dialogs() {
+        assert_eq!(close_shortcut_step(false, false), ShortcutStep::CloseWindow);
+        assert_eq!(close_shortcut_step(false, true), ShortcutStep::Ignore);
+        assert_eq!(
+            close_shortcut_step(true, false),
+            ShortcutStep::CloseSettings
+        );
+        assert_eq!(close_shortcut_step(true, true), ShortcutStep::CloseSettings);
+    }
+
+    struct Probe {
+        focus: FocusHandle,
+        hits: usize,
+    }
+
+    impl Render for Probe {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .key_context("Browser")
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|this, _: &CloseShortcut, _, _| this.hits += 1))
+        }
+    }
+
+    /// The real binding (via `bind`, which resolves `secondary-`) reaches a
+    /// focused view as `CloseShortcut`: Cmd-W on macOS, Ctrl-W elsewhere.
+    #[gpui::test]
+    fn secondary_w_dispatches_close_shortcut(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys([bind("secondary-w", CloseShortcut, None, cx)]));
+        let (probe, cx) = cx.add_window_view(|_, cx| Probe {
+            focus: cx.focus_handle(),
+            hits: 0,
+        });
+        cx.update(|window, cx| window.focus(&probe.read(cx).focus.clone(), cx));
+        cx.simulate_keystrokes("secondary-w");
+        assert_eq!(probe.read_with(cx, |p, _| p.hits), 1);
+        let other = if cfg!(target_os = "macos") {
+            "ctrl-w"
+        } else {
+            "cmd-w"
+        };
+        cx.simulate_keystrokes(other);
+        assert_eq!(probe.read_with(cx, |p, _| p.hits), 1);
     }
 }
