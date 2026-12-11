@@ -48,7 +48,7 @@ crates/
   channel into its executor. The real risk is who owns the event loop on macOS and Windows, so
   M3 starts with a spike. A locked tray offers only "Open Keywhere": no titles, no search, no copy.
   Closing the window (button or Ctrl/⌘‑W) locks and hides to the tray by default; Settings can
-  instead keep it unlocked in the tray, or quit. Without a tray, closing quits.
+  instead keep it unlocked in the tray, or quit. Without a tray, closing locks and quits.
 * **Clipboard:** `arboard`, plus per‑OS hints. Windows: `ExcludeClipboardContentFromMonitorProcessing`
   and `CanIncludeInClipboardHistory=0`. macOS: `org.nspasteboard.ConcealedType`. KDE:
   `x-kde-passwordManagerHint=secret`. `arboard` alone does not set these formats, so a small
