@@ -27,7 +27,7 @@ use twofish::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use twofish::Twofish;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::{random, Error};
+use crate::{fill_random, random, Error};
 
 const TAG: &[u8; 4] = b"PWS3";
 const EOF_MARKER: &[u8; 16] = b"PWS3-EOFPWS3-EOF";
@@ -438,7 +438,7 @@ fn push_field(
     // Pad with random bytes, as Password Safe does.
     let pad = total - (5 + data.len());
     let mut padding = vec![0u8; pad];
-    getrandom::fill(&mut padding).map_err(|_| Error::Rng)?;
+    fill_random(&mut padding)?;
     out.extend_from_slice(&padding);
     debug_assert_eq!(out.len() - start, total);
     Ok(())

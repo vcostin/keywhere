@@ -39,10 +39,15 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
+/// Fill `buf` from the OS CSPRNG.
+pub(crate) fn fill_random(buf: &mut [u8]) -> Result<(), Error> {
+    getrandom::fill(buf).map_err(|_| Error::Rng)
+}
+
 /// `N` bytes from the OS CSPRNG.
 pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
     let mut b = [0u8; N];
-    getrandom::fill(&mut b).map_err(|_| Error::Rng)?;
+    fill_random(&mut b)?;
     Ok(b)
 }
 
