@@ -435,7 +435,18 @@ fn clean_highlights(lines: Vec<String>) -> Vec<String> {
 // ---------- network ----------
 
 fn agent() -> ureq::Agent {
+    // ring, not ureq's default aws-lc-rs (a C library built with cmake).
+    // rustls deprecates ring for lacking post-quantum key exchange; this
+    // connection only fetches public release data, and updates are trusted
+    // by their signature, not by TLS. Revisit when rustls drops ring.
+    #[allow(deprecated)]
+    let tls = ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .build();
     ureq::Agent::config_builder()
+        .tls_config(tls)
         .https_only(true)
         .max_redirects(5)
         .timeout_global(Some(Duration::from_secs(30)))

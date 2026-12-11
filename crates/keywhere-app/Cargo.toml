@@ -28,7 +28,10 @@ zeroize = "1"
 sha2 = "0.11"
 futures = "0.3"
 url = "2.5"
-ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+# TLS crypto: ring, set in update.rs. ureq's "rustls" feature picks aws-lc-rs
+# since 3.6, a C library built with cmake; ring keeps the build as it was.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 minisign-verify = "0.3.0"
 semver = "1.0.28"
 serde_json = "1.0.154"
