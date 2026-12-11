@@ -7,13 +7,13 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-twofish = "0.7"
-cbc = "0.1"
-blowfish = "0.9"
+twofish = "0.8"
+cbc = "0.2"
+blowfish = "0.10"
 byteorder = "1"
-sha1 = { version = "0.10", features = ["compress"] }
-sha2 = "0.10"
-hmac = "0.12"
+sha1 = "0.11"
+sha2 = "0.11"
+hmac = "0.13"
 subtle = "2"
 zeroize = { version = "1", features = ["derive"] }
 getrandom = "0.4"

@@ -12,33 +12,15 @@ updates:
     commit-message:
       prefix: "Dependencies:"
     groups:
+      # gpui and gpui_platform are pinned to the same release (=x.y.z) and
+      # move together. Pre-1.0 releases can break the API, so a gpui PR may
+      # need code changes before CI passes.
+      gpui:
+        patterns: ["gpui", "gpui_platform"]
       cargo:
         patterns: ["*"]
+        exclude-patterns: ["gpui", "gpui_platform"]
         update-types: [minor, patch]
-    ignore:
-      # Vendored with Keywhere patches (third_party/gpui); bumped by hand.
-      - dependency-name: gpui
-      # RustCrypto's cipher 0.5 / digest 0.11 generation. gpui 0.2.2 (via
-      # oo7 0.5 and gpui_http_client) stays on cbc 0.1, hmac 0.12 and sha2
-      # 0.10, so moving Keywhere alone would put two versions of these in
-      # the build, which deny.toml refuses. Move them together, by hand,
-      # once gpui does. Tracked in #62.
-      - dependency-name: twofish
-        update-types: ["version-update:semver-major"]
-      - dependency-name: blowfish
-        update-types: ["version-update:semver-major"]
-      - dependency-name: cbc
-        update-types: ["version-update:semver-major"]
-      - dependency-name: sha1
-        update-types: ["version-update:semver-major"]
-      - dependency-name: sha2
-        update-types: ["version-update:semver-major"]
-      - dependency-name: hmac
-        update-types: ["version-update:semver-major"]
-      # gpui 0.2.2 requires resvg 0.45; a newer resvg would add a second SVG
-      # renderer (resvg, usvg and their deps) to the build. Moves with gpui.
-      - dependency-name: resvg
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # Fuzz targets (own workspace and lockfile, see fuzz/README.md).
   - package-ecosystem: cargo

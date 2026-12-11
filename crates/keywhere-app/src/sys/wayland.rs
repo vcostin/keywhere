@@ -1,7 +1,7 @@
 //! Raise our window on Wayland with an XDG activation token.
 //!
 //! Wayland compositors (KWin, Mutter) only let an app focus itself with a
-//! token tied to a real user action. GPUI 0.2.2 asks for its own token using
+//! token tied to a real user action. GPUI (0.3) asks for its own token using
 //! its last input serial, which the compositor rejects after a click on the
 //! tray, so the window only "demands attention". The tray host (KDE: via
 //! StatusNotifierItem `ProvideXdgActivationToken`) and launchers

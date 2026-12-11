@@ -56,7 +56,10 @@ def scan(label):
         log('   ', ('*' * 3 + s[-3:]) if s != 'test123' else 'MASTER(test123)', hits)
 
 scan('UNLOCKED')
-sock = '/tmp/keywhere-%d/keywhere-dev.sock' % os.getuid()
+# Same places as sys/instance/unix.rs: $XDG_RUNTIME_DIR, else a per-user /tmp dir.
+rt = os.environ.get('XDG_RUNTIME_DIR')
+sock = os.path.join(rt, 'keywhere-dev.sock') if rt and os.path.exists(os.path.join(rt, 'keywhere-dev.sock')) \
+    else '/tmp/keywhere-%d/keywhere-dev.sock' % os.getuid()
 try:
     c = socket.socket(socket.AF_UNIX); c.connect(sock); c.sendall(b'lock\n'); c.close()
     log('sent lock')

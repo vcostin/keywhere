@@ -269,6 +269,7 @@ pub fn frame(window: &mut Window, content: impl IntoElement) -> Div {
                             blur_radius: px(0.),
                             spread_radius: px(1.),
                             offset: point(px(0.), px(0.)),
+                            inset: false,
                         }])
                 })
                 // Keep resize-edge mouse handling out of the content.

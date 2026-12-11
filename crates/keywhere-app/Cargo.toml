@@ -20,9 +20,12 @@ required-features = ["devtools"]
 
 [dependencies]
 keywhere-core = { path = "../keywhere-core" }
-gpui = "=0.2.2"
+gpui = "=0.3.0"
+# The platform backends are opt-in: without `wayland`/`x11` a Linux build runs
+# headless (no window at all), and without `font-kit` macOS draws no text.
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11", "font-kit"] }
 zeroize = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 futures = "0.3"
 url = "2.5"
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
@@ -30,7 +33,9 @@ minisign-verify = "0.3.0"
 semver = "1.0.28"
 serde_json = "1.0.154"
 serde = { version = "1.0.229", features = ["derive"] }
-resvg = { version = "0.45", default-features = false }
+resvg = { version = "0.49", default-features = false }
+# WindowOptions::icon takes an image::RgbaImage (not re-exported by gpui).
+image = { version = "0.25", default-features = false }
 getrandom = "0.4"
 raw-window-handle = "0.6"
 
@@ -41,7 +46,7 @@ libc = "0.2"
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
-# Same versions as gpui 0.2.2 (system libwayland backend) for xdg-activation.
+# Same versions as gpui (system libwayland backend) for xdg-activation.
 wayland-client = "0.31"
 wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }

@@ -81,7 +81,7 @@ impl Browser {
             .detach();
         }
         self.group_menu = None;
-        window.focus(&current.focus_handle(cx));
+        window.focus(&current.focus_handle(cx), cx);
         self.rekey = Some(Rekey {
             current,
             new,
@@ -110,7 +110,7 @@ impl Browser {
         }
         // Dropping the fields zeroizes what was typed.
         self.rekey = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -121,7 +121,7 @@ impl Browser {
                 Which::New => &r.new,
                 Which::Confirm => &r.confirm,
             };
-            window.focus(&f.focus_handle(cx));
+            window.focus(&f.focus_handle(cx), cx);
         }
     }
 
@@ -238,7 +238,7 @@ impl Browser {
                     "Master password changed. The backup {name} still opens with the old one.",
                     &[("name", &bak)],
                 ));
-                window.focus(&self.focus);
+                window.focus(&self.focus, cx);
                 cx.notify();
             }
             Err(e) => {
@@ -322,7 +322,7 @@ impl Browser {
                         // Tab / Shift+Tab: next / previous field.
                         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                             let m = &ev.keystroke.modifiers;
-                            if ev.keystroke.key != "tab" || m.secondary() || m.alt {
+                            if ev.keystroke.key != "tab" || m.secondary(cx) || m.alt {
                                 return;
                             }
                             let Some(r) = &this.rekey else { return };
@@ -332,7 +332,7 @@ impl Browser {
                                 .position(|f| f.focus_handle(cx).is_focused(window))
                                 .unwrap_or(0);
                             let next = (at + if m.shift { 2 } else { 1 }) % 3;
-                            window.focus(&order[next].focus_handle(cx));
+                            window.focus(&order[next].focus_handle(cx), cx);
                             cx.stop_propagation();
                         }))
                         .child(

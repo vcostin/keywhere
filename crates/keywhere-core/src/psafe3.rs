@@ -19,11 +19,11 @@
 //! * Key material and decrypted field data are zeroized on drop.
 //! * Unknown header / record field types are preserved for round-trip.
 
-use cbc::cipher::{block_padding::NoPadding, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use cbc::cipher::{block_padding::NoPadding, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use twofish::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
+use twofish::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use twofish::Twofish;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -93,16 +93,16 @@ fn twofish(key: &[u8]) -> Twofish {
 fn ecb_decrypt_32(cipher: &Twofish, input: &[u8]) -> Zeroizing<[u8; 32]> {
     let mut out = Zeroizing::new([0u8; 32]);
     out.copy_from_slice(&input[..32]);
-    for chunk in out.chunks_mut(BLOCK) {
-        cipher.decrypt_block(GenericArray::from_mut_slice(chunk));
+    for chunk in out.as_chunks_mut::<BLOCK>().0 {
+        cipher.decrypt_block(chunk.into());
     }
     out
 }
 
 fn ecb_encrypt_32(cipher: &Twofish, input: &[u8; 32]) -> [u8; 32] {
     let mut out = *input;
-    for chunk in out.chunks_mut(BLOCK) {
-        cipher.encrypt_block(GenericArray::from_mut_slice(chunk));
+    for chunk in out.as_chunks_mut::<BLOCK>().0 {
+        cipher.encrypt_block(chunk.into());
     }
     out
 }
@@ -318,13 +318,13 @@ fn parse_authenticated(
     }
     let mut plain = Zeroizing::new(enc.to_vec());
     cbc::Decryptor::<Twofish>::new(k.into(), iv.into())
-        .decrypt_padded_mut::<NoPadding>(&mut plain)
+        .decrypt_padded::<NoPadding>(&mut plain)
         .map_err(|_| ())?;
 
     let spans = field_spans(&plain)?;
 
     // Authenticate before materialising any field.
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(l).expect("hmac key");
+    let mut mac = <Hmac<Sha256>>::new_from_slice(l).expect("hmac key");
     for &(_, a, b) in &spans {
         mac.update(&plain[a..b]);
     }
@@ -472,7 +472,7 @@ pub fn encode(db: &RawDb, key: &KeyMaterial) -> Result<Vec<u8>, Error> {
     out.extend_from_slice(&ecb_encrypt_32(&pc, &l));
     out.extend_from_slice(&iv);
 
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&l[..]).expect("hmac key");
+    let mut mac = <Hmac<Sha256>>::new_from_slice(&l[..]).expect("hmac key");
     let mut plain = Zeroizing::new(Vec::new());
     for f in &db.header {
         push_field(&mut plain, &mut mac, f.kind, &f.data)?;
@@ -490,7 +490,7 @@ pub fn encode(db: &RawDb, key: &KeyMaterial) -> Result<Vec<u8>, Error> {
     out.extend_from_slice(&plain);
     let n = plain.len();
     cbc::Encryptor::<Twofish>::new((&*k).into(), (&iv).into())
-        .encrypt_padded_mut::<NoPadding>(&mut out[ct_start..], n)
+        .encrypt_padded::<NoPadding>(&mut out[ct_start..], n)
         .map_err(|_| Error::Integrity)?;
 
     out.extend_from_slice(EOF_MARKER);

@@ -9,10 +9,20 @@
 //! it freed.
 //!
 //! Zeroing a `str` to all-NUL bytes keeps it valid UTF-8.
+//!
+//! Since GPUI 0.3, `SharedString` is a `SmolStr`, which copies strings of up
+//! to [`INLINE_CAP`] bytes into itself instead of keeping our `Arc`. Such a
+//! short secret is then wiped here at the next sweep, and GPUI's inline
+//! copies are wiped by the zeroing allocator (`alloc.rs`) when the elements
+//! and layouts holding them are freed. Only longer secrets stay shared with
+//! the registry until GPUI lets go of them.
 
 use std::sync::{Arc, Mutex};
 
 use gpui::SharedString;
+
+/// Longest string `SharedString` (a `SmolStr`) stores inline, copying it.
+pub const INLINE_CAP: usize = 23;
 
 static GRAVEYARD: Mutex<Vec<Arc<str>>> = Mutex::new(Vec::new());
 
@@ -49,7 +59,8 @@ mod tests {
 
     #[test]
     fn wipes_once_unreferenced() {
-        let s = display("hunter2-secret");
+        // Longer than INLINE_CAP, so GPUI shares our Arc instead of copying.
+        let s = display("hunter2-secret-hunter2-secret");
         let raw: Arc<str> = s.clone().into();
         sweep();
         assert!(GRAVEYARD
@@ -65,7 +76,20 @@ mod tests {
             .lock()
             .unwrap()
             .iter()
-            .all(|a| &**a != "hunter2-secret"));
+            .all(|a| &**a != "hunter2-secret-hunter2-secret"));
+    }
+
+    #[test]
+    fn inline_cap_matches_shared_string() {
+        // If GPUI changes its string type, the module docs need revisiting.
+        let short: Arc<str> = Arc::from("x".repeat(INLINE_CAP));
+        let long: Arc<str> = Arc::from("x".repeat(INLINE_CAP + 1));
+        let back = |a: &Arc<str>| -> Arc<str> { SharedString::from(a.clone()).into() };
+        assert!(
+            !Arc::ptr_eq(&short, &back(&short)),
+            "short strings are copied"
+        );
+        assert!(Arc::ptr_eq(&long, &back(&long)), "long strings are shared");
     }
 
     #[test]

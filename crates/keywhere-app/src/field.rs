@@ -500,7 +500,7 @@ impl TextField {
         // Word-wise: ⌥ on macOS, Ctrl elsewhere. To the line's end: ⌘ on macOS.
         let word = if mac { m.alt } else { m.control };
         let whole_line = mac && m.platform;
-        let shortcut = m.secondary() && !m.alt;
+        let shortcut = m.secondary(cx) && !m.alt;
         let shift = m.shift;
         let before = self.buf.len();
         let mut changed = false;
@@ -543,7 +543,7 @@ impl TextField {
             }
             "z" if shortcut => changed = self.step_history(!shift),
             "y" if m.control && !mac => changed = self.step_history(false),
-            "enter" if self.multiline && !m.secondary() => {
+            "enter" if self.multiline && !m.secondary(cx) => {
                 self.insert("\n", EditKind::Other);
                 changed = true;
             }
@@ -595,7 +595,7 @@ impl TextField {
                 self.move_to(i, shift);
             }
             "home" => {
-                let i = if self.multiline && !m.secondary() {
+                let i = if self.multiline && !m.secondary(cx) {
                     self.line_start(self.cursor)
                 } else {
                     0
@@ -603,7 +603,7 @@ impl TextField {
                 self.move_to(i, shift);
             }
             "end" => {
-                let i = if self.multiline && !m.secondary() {
+                let i = if self.multiline && !m.secondary(cx) {
                     self.line_end(self.cursor)
                 } else {
                     self.buf.len()
@@ -645,7 +645,7 @@ impl TextField {
     }
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         let i = self.index_at(ev.position);
         match ev.click_count {
             2 => {
@@ -902,6 +902,7 @@ impl Render for TextField {
                     offset: gpui::point(px(0.), px(0.)),
                     blur_radius: px(1.),
                     spread_radius: px(2.),
+                    inset: false,
                 }])
             })
             .cursor_text()
